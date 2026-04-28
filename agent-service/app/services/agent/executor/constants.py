@@ -474,14 +474,13 @@ _SCRATCH_PAD_TOOL_SCHEMA: dict = {
     'name': _SCRATCH_PAD_TOOL_NAME,
     'description': (
         'A structured key-value scratch pad with predefined sections. '
-        'Sections: "extracted_values" (concise, task-relevant data points only), '
+        'Sections: "extracted_values" (data points you need to hold for '
+        'a later query, calculation, or cross-reference — keep extremely lean), '
         '"open_questions" (unresolved questions), "current_hypothesis" '
         '(working theory about the answer). You can also create custom sections. '
-        'Keep entries brief — one line per data point. Do NOT store raw document '
-        'text or tangential findings. Persists across all re-plan attempts. '
-        'IMPORTANT: Prefer read_section over read_all — targeted reads are '
-        'smaller and survive context truncation better. Use read_all only '
-        'when you genuinely need all sections at once.'
+        'Do NOT duplicate tool output here — it is already in your conversation '
+        'context. Only store data points you cannot act on yet but will need '
+        'in a later step. Persists across all re-plan attempts.'
     ),
     'input_schema': {
         'type': 'object',
@@ -497,14 +496,10 @@ _SCRATCH_PAD_TOOL_SCHEMA: dict = {
                     'read_all',
                 ],
                 'description': (
-                    "write_section: set a section's content. For most "
-                    'sections this OVERWRITES (destructive). For '
-                    '"extracted_values" only, it auto-APPENDS to prevent '
-                    'data loss. '
+                    "write_section: set a section's content (OVERWRITES). "
                     'append_section: ADD text to the end of a section '
                     '(always preserves existing content). '
-                    'replace_section: force-OVERWRITE any section including '
-                    'extracted_values (destructive). '
+                    'replace_section: force-OVERWRITE any section (destructive). '
                     'read_section: return content of a specific section. '
                     'read_all: return all sections.'
                 ),
@@ -520,11 +515,10 @@ _SCRATCH_PAD_TOOL_SCHEMA: dict = {
             'content': {
                 'type': 'string',
                 'description': (
-                    'Content to write or append. ONLY record data directly '
-                    'relevant to answering the task question — do not dump '
-                    'tangential findings or raw document text. '
-                    'For extracted_values, use concise one-line format: '
-                    '"field_name: value (source: document_id)". '
+                    'Content to write or append. Only store data points '
+                    'you will need in a later step (values, names, IDs, '
+                    'references). Do NOT dump tool output here — it is '
+                    'already in your context. '
                     'Required for write_section and append_section actions.'
                 ),
             },

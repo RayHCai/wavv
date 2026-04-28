@@ -811,8 +811,7 @@ def materialize_tool_result(
             f'[Materialized to file: {file_path}]\n\n'
             f'Summary: {_summary}\n\n'
             'These are RETRIEVAL (RAG) results — discovery data only. '
-            'Record key findings in your scratch pad extracted_values, '
-            'then DOWNLOAD the source documents identified above to get '
+            'DOWNLOAD the source documents identified above to get '
             'the full data (line-item breakdowns, schedules, supporting '
             'details). Use mcp_get_document_ocr_download_url + download_file '
             'to retrieve the actual documents. Do NOT produce final output '
@@ -822,7 +821,6 @@ def materialize_tool_result(
         result_content = (
             f'[Materialized to file: {file_path}]\n\n'
             f'Summary: {_summary}\n\n'
-            'Record these values in your scratch pad extracted_values section. '
             'Use python3 to read the file only if the summary above is '
             'missing specific values you need.'
         )

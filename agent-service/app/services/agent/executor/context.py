@@ -236,18 +236,9 @@ def _truncate_conversation_messages(
 def _build_eviction_stubs(dropped_rounds: list[list[dict]]) -> str:
     """Build a summary of evicted tool_use blocks with recovery hints.
 
-    Each stub records: tool name, compact arg summary, and a recovery
-    strategy.  For retrieval tools, the stub directs the agent to use
-    scratch pad extracted_values (where retrieved data was already
-    captured) instead of looping on ``search_conversation_history``.
+    Each stub records: tool name, compact arg summary, and tells the agent
+    it already processed this data so it doesn't re-issue the same queries.
     """
-    # Import here to avoid circular deps
-    from .constants import _RETRIEVAL_TOOL_NAMES
-
-    # Also match MCP-prefixed retrieval tools (e.g. mcp_retrieve_internal)
-    _retrieval_prefixes = tuple(f'mcp_{n}' for n in _RETRIEVAL_TOOL_NAMES)
-    _retrieval_names = _RETRIEVAL_TOOL_NAMES | frozenset(_retrieval_prefixes)
-
     stubs: list[str] = []
     for rnd in dropped_rounds:
         for msg in rnd:
@@ -271,25 +262,14 @@ def _build_eviction_stubs(dropped_rounds: list[list[dict]]) -> str:
                         break
                 args_str = ', '.join(arg_parts) or '...'
 
-                # Retrieval and content tools: data was auto-captured to
-                # scratch pad — direct agent there instead of search loop.
-                # Navigation tools: metadata in navigation_metadata section.
-                # Other tools: allow search as fallback.
-                if name in _retrieval_names:
-                    stubs.append(
-                        f'  - {name}({args_str}) — result evicted. '
-                        f'Data was auto-saved to scratch pad '
-                        f'extracted_values. Call '
-                        f'scratch_pad(action="read_section", '
-                        f'section="extracted_values") to access it.'
-                    )
-                else:
-                    stubs.append(
-                        f'  - {name}({args_str}) — result evicted. '
-                        f'Check scratch_pad(action="read_section", '
-                        f'section="extracted_values") first. '
-                        f'If not there, re-call the tool directly.'
-                    )
+                # Tell the agent it already processed this data so it
+                # doesn't re-issue the same queries in a spiral.
+                stubs.append(
+                    f'  - {name}({args_str}) — result evicted from context. '
+                    f'You already processed this data in an earlier round. '
+                    f'Use what you learned from it. Do NOT re-call this tool '
+                    f'unless you need genuinely different data.'
+                )
     return '\n'.join(stubs)
 
 

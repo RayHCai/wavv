@@ -502,6 +502,9 @@ class ScratchPadSection(BaseModel):
     last_updated_round: int = 0
 
 
+_MIN_TRUNCATION_REMAINING = 100  # min chars to bother appending a truncated section
+
+
 class StructuredScratchPad(BaseModel):
     """Key-value store with predefined sections.
 
@@ -524,20 +527,7 @@ class StructuredScratchPad(BaseModel):
         self._progress_tracker = tracker
 
     def write_section(self, key: str, content: str, round_num: int) -> None:
-        """Replace content of a section (creates it if needed).
-
-        For 'extracted_values', this appends rather than replaces to prevent
-        loss of correctly-classified data from earlier rounds.  Use
-        :meth:`replace_section` for an explicit destructive overwrite.
-        """
-        if (
-            key == 'extracted_values'
-            and key in self.sections
-            and self.sections[key].content.strip()
-        ):
-            self.append_section(key, content, round_num)
-            return
-
+        """Replace content of a section (creates it if needed)."""
         with self._lock:
             old_section = self.sections.get(key)
             self.sections[key] = ScratchPadSection(
@@ -578,12 +568,7 @@ class StructuredScratchPad(BaseModel):
                     )
 
     def replace_section(self, key: str, content: str, round_num: int) -> None:
-        """Explicitly replace content of a section (destructive overwrite).
-
-        Unlike :meth:`write_section` (which appends for ``extracted_values``),
-        this always replaces.  Use when intentionally refining content such as
-        ``current_hypothesis``.
-        """
+        """Explicitly replace content of a section (destructive overwrite)."""
         with self._lock:
             self.sections[key] = ScratchPadSection(
                 key=key, content=content, last_updated_round=round_num
@@ -638,6 +623,40 @@ class StructuredScratchPad(BaseModel):
             if sec.content:
                 parts.append(f'### {key}\n{sec.content}')
         return '\n\n'.join(parts) if parts else '(scratch pad is empty)'
+
+    def to_capped_summary(self, max_chars: int = 4000) -> str:
+        """Render sections for context injection, capped to *max_chars*.
+
+        If the full summary fits, returns it verbatim.  Otherwise includes
+        as many complete sections as possible within budget and appends a
+        truncation note directing the agent to ``read_section`` for full
+        data.
+        """
+        full = self.to_summary()
+        if full == '(scratch pad is empty)' or len(full) <= max_chars:
+            return full
+
+        _reserve = 150  # space for the truncation note
+        parts: list[str] = []
+        total = 0
+        for key, sec in self.sections.items():
+            if not sec.content:
+                continue
+            entry = f'### {key}\n{sec.content}'
+            if total + len(entry) + 2 > max_chars - _reserve:
+                remaining = max_chars - total - _reserve
+                if remaining > _MIN_TRUNCATION_REMAINING:
+                    parts.append(entry[:remaining] + '...')
+                break
+            parts.append(entry)
+            total += len(entry) + 2
+
+        parts.append(
+            '[Scratch pad truncated for context. '
+            'Call scratch_pad(action="read_section", section="<name>") '
+            'for full content of any section.]'
+        )
+        return '\n\n'.join(parts)
 
     def to_compact_summary(self, max_chars: int = 3000) -> str:
         """Render a compact key-value representation for downstream consumers.

@@ -47,7 +47,6 @@ from .constants import (
     _MAX_CITATION_REJECTIONS,
     _MAX_METADATA_LEAK_REJECTIONS,
     _NEGATIVE_FINDING_MAX_LEN,
-    _RAW_TRUNCATION_MIN_LEN,
     _RETRIEVAL_TOOL_NAMES,
     _SCRATCH_PAD_TOOL_NAME,
     _SEARCH_HISTORY_TOOL_NAME,
@@ -212,12 +211,6 @@ def _auto_extract_comment_text(
 
     section_content = f'[task comments @ round {round_num}]\n' + '\n'.join(lines)
     scratch_pad.append_section('_task_comments', section_content, round_num)
-    # Also flag in extracted_values so it's visible in the authoritative section
-    scratch_pad.append_section(
-        'extracted_values',
-        f'[task comments — {len(lines)} comment(s) found, see _task_comments section]',
-        round_num,
-    )
     logger.info(
         'Auto-extracted %d comment text(s) from %s into scratch pad',
         len(lines),
@@ -229,8 +222,6 @@ def _auto_extract_comment_text(
 # Auto-extract Docling content from downloaded files
 # ---------------------------------------------------------------------------
 
-_DOCLING_EXTRACT_SCRATCH_PAD_MAX = 3000  # max chars for scratch pad capture
-
 # Sentinel value set as _mat_summary when the Docling hook has already
 # materialized and captured the content — prevents redundant auto-capture.
 _DOCLING_AUTO_EXTRACTED_SENTINEL = '[docling-auto-extracted]'
@@ -239,7 +230,7 @@ _DOCLING_AUTO_EXTRACTED_SENTINEL = '[docling-auto-extracted]'
 def _auto_extract_docling_download(
     output: dict,
     *,
-    scratch_pad: Any | None,
+    scratch_pad: Any | None,  # noqa: ARG001
     round_num: int,
     workspace_dir: str | None,
     call_budget: Any | None,
@@ -314,31 +305,11 @@ def _auto_extract_docling_download(
         result_body = f'[Docling text auto-extracted from {filename}]\n\n{preview}'
 
     # Build augmented download result
-    augmented = (
+    return (
         f'Downloaded: {filename} ({size_bytes:,} bytes) → {file_path}\n\n'
         f'** DOCLING DOCUMENT — TEXT AUTO-EXTRACTED **\n\n'
         f'{result_body}'
     )
-
-    # --- Persist to scratch pad ---
-    if scratch_pad is not None and mat_summary.strip():
-        sp_content = (
-            f'[downloaded document: {filename} @ round {round_num}]\n'
-            f'{mat_summary[:_DOCLING_EXTRACT_SCRATCH_PAD_MAX]}'
-        )
-        scratch_pad.append_section('extracted_values', sp_content, round_num)
-        logger.info(
-            'Auto-captured Docling download to scratch pad (%d chars)',
-            len(sp_content),
-        )
-    elif scratch_pad is not None and extracted_text:
-        sp_content = (
-            f'[downloaded document: {filename} @ round {round_num}]\n'
-            f'{extracted_text[:_DOCLING_EXTRACT_SCRATCH_PAD_MAX]}'
-        )
-        scratch_pad.append_section('extracted_values', sp_content, round_num)
-
-    return augmented
 
 
 # ---------------------------------------------------------------------------
@@ -404,75 +375,10 @@ def _count_retrieval_chunks(raw_output: Any) -> int:
         return 0
 
 
-_SUB_THRESHOLD_CAPTURE_MAX = 3000  # max chars for compact scratch pad capture
-_SUB_THRESHOLD_MIN_SCORE = 0.30  # only capture chunks above this score
-
-
-def _compact_retrieval_for_scratch_pad(
-    raw_output: Any,
-    query: str,
-) -> str:
-    """Build a compact text summary of retrieval chunks for scratch pad.
-
-    Extracts text content from chunks scoring above the minimum threshold,
-    truncated to _SUB_THRESHOLD_CAPTURE_MAX chars total.  Returns empty
-    string if no relevant chunks found.
-    """
-    try:
-        data = raw_output
-        if isinstance(data, list):
-            for item in data:
-                if isinstance(item, dict) and item.get('type') == 'text':
-                    data = json.loads(item['text'])
-                    break
-        elif isinstance(data, str):
-            data = json.loads(data)
-        if not isinstance(data, dict):
-            return ''
-
-        chunks = data.get('chunks', [])
-        if not chunks:
-            return ''
-
-        # Filter to chunks with reasonable relevance
-        relevant: list[tuple[float, str]] = []
-        for chunk in chunks:
-            score = 0.0
-            raw_score = chunk.get('score', chunk.get('relevance_score'))
-            if raw_score is not None:
-                with contextlib.suppress(ValueError, TypeError):
-                    score = float(raw_score)
-            if score < _SUB_THRESHOLD_MIN_SCORE:
-                continue
-            text = chunk.get('text', chunk.get('content', ''))
-            if isinstance(text, str) and text.strip():
-                relevant.append((score, text.strip()))
-
-        if not relevant:
-            return ''
-
-        # Sort by score descending, take top chunks within char budget
-        relevant.sort(key=lambda x: x[0], reverse=True)
-        parts: list[str] = []
-        if query:
-            parts.append(f'[query: {query[:80]}]')
-        total = 0
-        for _score, text in relevant:
-            snippet = text[:600]
-            if total + len(snippet) > _SUB_THRESHOLD_CAPTURE_MAX:
-                remaining = _SUB_THRESHOLD_CAPTURE_MAX - total
-                if remaining > 100:  # noqa: PLR2004
-                    parts.append(snippet[:remaining] + '...')
-                break
-            parts.append(snippet)
-            total += len(snippet)
-
-        return '\n'.join(parts)
-    except Exception:
-        return ''
-
-
 _DIGEST_CONTENT_SNIPPET_LEN = 800  # chars of chunk content in per-chunk digest
+_EV_DROP_WARN_THRESHOLD = (
+    3  # warn when more than this many extracted_values entries are dropped
+)
 
 
 def _parse_retrieval_json(raw_output: Any) -> dict:
@@ -1017,11 +923,38 @@ def process_response_blocks(
                 sp_content = block.input.get('content', '')
 
                 if sp_action == 'write_section' and scratch_pad is not None:
-                    scratch_pad.write_section(sp_section, sp_content, round_num)
-                    state.calls.retrievals_since_last_write = 0
-                    result_text = (
-                        f'Section "{sp_section}" written ({len(sp_content)} chars).'
-                    )
+                    # Write-protection: during degraded context, convert
+                    # writes to extracted_values into appends to prevent
+                    # overwriting good data with a lossy version.
+                    _old_ev_count = 0
+                    if sp_section == 'extracted_values' and state.context_truncated:
+                        scratch_pad.append_section(sp_section, sp_content, round_num)
+                        state.calls.retrievals_since_last_write = 0
+                        result_text = (
+                            f'Section "{sp_section}" written '
+                            f'(appended — context was truncated, '
+                            f'preserving existing entries).'
+                        )
+                    else:
+                        # Track existing line count for diff warning
+                        if sp_section == 'extracted_values':
+                            _old_ev_count = scratch_pad.extracted_values_count()
+                        scratch_pad.write_section(sp_section, sp_content, round_num)
+                        state.calls.retrievals_since_last_write = 0
+                        result_text = (
+                            f'Section "{sp_section}" written ({len(sp_content)} chars).'
+                        )
+                        # Diff warning: alert when many entries were dropped
+                        if sp_section == 'extracted_values' and _old_ev_count > 0:
+                            _new_count = scratch_pad.extracted_values_count()
+                            _dropped = _old_ev_count - _new_count
+                            if _dropped > _EV_DROP_WARN_THRESHOLD:
+                                result_text += (
+                                    f'\n\nNote: this write removed '
+                                    f'{_dropped} existing entries. If '
+                                    f'unintentional, call read_section to '
+                                    f'review and re-add any needed entries.'
+                                )
 
                     # Detect negative-only writes to extracted_values.
                     # If the agent writes "nothing found" / "no data" /
@@ -1059,24 +992,6 @@ def process_response_blocks(
                                 'only the relevant data points.'
                             )
 
-                    # Synthesis nudge: when extracted_values grows past a
-                    # meaningful threshold, prompt the agent to check
-                    # whether it already has enough data to produce output
-                    # rather than continuing to retrieve.
-                    if sp_section == 'extracted_values' and not _is_negative:
-                        _ev_after = scratch_pad.extracted_values_count()
-                        if _ev_after >= 5:  # noqa: PLR2004
-                            result_text += (
-                                f'\n\nSYNTHESIS CHECK: You now have '
-                                f'{_ev_after} extracted values. Before '
-                                f'doing more retrieval, CHECK whether these '
-                                f'values already answer the task question. '
-                                f'If they do, call submit_output NOW — do '
-                                f'not search for more data. Producing output '
-                                f'with available data is always better than '
-                                f'exhausting your budget on retrieval.'
-                            )
-
                     tracer.tool_call(
                         tool='scratch_pad',
                         inputs=block.input,
@@ -1092,11 +1007,17 @@ def process_response_blocks(
                     )
 
                 elif sp_action == 'replace_section' and scratch_pad is not None:
-                    scratch_pad.replace_section(sp_section, sp_content, round_num)
-                    state.calls.retrievals_since_last_write = 0
-                    result_text = (
-                        f'Section "{sp_section}" replaced ({len(sp_content)} chars).'
-                    )
+                    # Block replace on extracted_values during degraded context
+                    if sp_section == 'extracted_values' and state.context_truncated:
+                        result_text = (
+                            'Replace blocked: context has been truncated. '
+                            'Use append_section to add new data without '
+                            'losing existing entries.'
+                        )
+                    else:
+                        scratch_pad.replace_section(sp_section, sp_content, round_num)
+                        state.calls.retrievals_since_last_write = 0
+                        result_text = f'Section "{sp_section}" replaced ({len(sp_content)} chars).'
                     tracer.tool_call(
                         tool='scratch_pad',
                         inputs=block.input,
@@ -1116,17 +1037,6 @@ def process_response_blocks(
                     state.calls.retrievals_since_last_write = 0
                     total = len(scratch_pad.read_section(sp_section))
                     result_text = f'Appended to "{sp_section}" ({total} chars total).'
-
-                    # Synthesis nudge for appends to extracted_values
-                    if sp_section == 'extracted_values':
-                        _ev_after = scratch_pad.extracted_values_count()
-                        if _ev_after >= 5:  # noqa: PLR2004
-                            result_text += (
-                                f'\n\nSYNTHESIS CHECK: You now have '
-                                f'{_ev_after} extracted values. Check '
-                                f'whether these already answer the task '
-                                f'question before doing more retrieval.'
-                            )
 
                     tracer.tool_call(
                         tool='scratch_pad',
@@ -1178,27 +1088,11 @@ def process_response_blocks(
                         output={'content': sp_text},
                         parent=parent_span,
                     )
-                    _ev_count = (
-                        scratch_pad.extracted_values_count() if scratch_pad else 0
-                    )
-                    _trust_note = ''
-                    if _ev_count > 0:
-                        _trust_note = (
-                            f'\n\n[{_ev_count} extracted values recorded '
-                            f'above. These values answer your task — '
-                            f'produce your final output using them. '
-                            f'Do NOT re-retrieve.]\n\n'
-                            f'TIP: Use scratch_pad(action="read_section", '
-                            f'section="extracted_values") for targeted '
-                            f'access to specific data sections.'
-                        )
                     tool_results.append(
                         {
                             'type': 'tool_result',
                             'tool_use_id': block.id,
-                            'content': (
-                                (sp_text or '(scratch pad is empty)') + _trust_note
-                            ),
+                            'content': sp_text or '(scratch pad is empty)',
                         }
                     )
 
@@ -2172,15 +2066,10 @@ def process_response_blocks(
                             f'showing first {tool_result_limit:,}]\n' + result_content
                         )
 
-                # Auto-populate scratch pad from any materialized summary
-                # so extracted values survive context truncation.
-                # NOTE: Do NOT reset retrievals_since_last_write here —
-                # only explicit agent scratch_pad writes should reset the
-                # retrieval spiral counter (see MCP batch equivalent).
-                # Gate: skip negative summaries to avoid polluting
-                # extracted_values with "no relevant content" noise.
-                # Gate: navigation tools → navigation_metadata section
-                # (not extracted_values) to avoid false sufficiency.
+                # Auto-populate navigation_metadata only (not extracted_values).
+                # Tool outputs remain in conversation context — the agent
+                # writes to extracted_values explicitly when it needs to
+                # hold a value for a later step.
                 _single_inner = (
                     mcp_client.strip_mcp_prefix(block.name)
                     if mcp_client.is_mcp_tool(block.name)
@@ -2192,41 +2081,23 @@ def process_response_blocks(
                     and _mat_summary != _DOCLING_AUTO_EXTRACTED_SENTINEL
                     and scratch_pad is not None
                     and not _is_negative_summary(_mat_summary)
+                    and _single_is_nav
                     and block.name
                     not in (
                         _SCRATCH_PAD_TOOL_NAME,
                         _SEARCH_HISTORY_TOOL_NAME,
                     )
                 ):
-                    if _single_is_nav:
-                        scratch_pad.append_section(
-                            'navigation_metadata',
-                            _mat_summary,
-                            round_num,
-                        )
-                        logger.info(
-                            'Auto-populated scratch pad navigation_metadata '
-                            'from materialized %s summary (%d chars)',
-                            block.name,
-                            len(_mat_summary),
-                        )
-                    else:
-                        scratch_pad.append_section(
-                            'extracted_values',
-                            _mat_summary,
-                            round_num,
-                        )
-                        logger.info(
-                            'Auto-populated scratch pad extracted_values '
-                            'from materialized %s summary (%d chars)',
-                            block.name,
-                            len(_mat_summary),
-                        )
-                elif _mat_summary and _is_negative_summary(_mat_summary):
+                    scratch_pad.append_section(
+                        'navigation_metadata',
+                        _mat_summary,
+                        round_num,
+                    )
                     logger.info(
-                        'Skipped auto-capture of negative summary from %s: %s',
+                        'Auto-populated scratch pad navigation_metadata '
+                        'from materialized %s summary (%d chars)',
                         block.name,
-                        _mat_summary[:80],
+                        len(_mat_summary),
                     )
 
                 tool_results.append(
@@ -2244,58 +2115,6 @@ def process_response_blocks(
                         ),
                     }
                 )
-                # Sub-threshold auto-capture for non-MCP tools (python3,
-                # bash, excel, download).  MCP tools have their own
-                # auto-capture path; this covers the gap where non-MCP
-                # data-bearing tools produce output that gets evicted
-                # during context truncation before the agent writes to
-                # scratch pad.
-                auto_capture_min = 500  # chars
-                if (
-                    not _mat_summary
-                    and scratch_pad is not None
-                    and len(output_str) > auto_capture_min
-                    and block.name
-                    not in (
-                        _SCRATCH_PAD_TOOL_NAME,
-                        _SEARCH_HISTORY_TOOL_NAME,
-                    )
-                    and not is_empty_tool_output(output)
-                ):
-                    _compact_preview = summarize_large_output(output_str, 1500)
-                    # Skip auto-capture when the summary is just
-                    # head+tail truncated raw content (no meaningful
-                    # text was extracted).  Storing raw JSON/binary
-                    # in extracted_values bloats the scratch pad and
-                    # triggers the read_all → eviction death spiral.
-                    _is_raw_truncation = (
-                        '... [truncated' in _compact_preview
-                        and '[Docling text extracted]' not in _compact_preview
-                        and len(_compact_preview) > _RAW_TRUNCATION_MIN_LEN
-                    )
-                    if (
-                        _compact_preview
-                        and not _is_negative_summary(_compact_preview)
-                        and not _is_raw_truncation
-                    ):
-                        scratch_pad.append_section(
-                            'extracted_values',
-                            f'[{block.name} @ round {round_num}]\n' + _compact_preview,
-                            round_num,
-                        )
-                        logger.info(
-                            'Sub-threshold auto-capture from non-MCP %s (%d chars)',
-                            block.name,
-                            len(_compact_preview),
-                        )
-                    elif _is_raw_truncation:
-                        logger.info(
-                            'Skipped auto-capture from %s — raw truncated '
-                            'content (%d chars), no extractable text',
-                            block.name,
-                            len(output_str),
-                        )
-
                 # Synthesis gate: tiny Excel files (≤5 total data rows
                 # across all sheets) are likely single-cell workpapers.
                 # Nudge the agent to read the content and immediately
@@ -2325,10 +2144,8 @@ def process_response_blocks(
                             f'note. Read the full content with '
                             f'excel_read_range (the entire used range), then '
                             f'assess whether the text answers the question. '
-                            f'If it does, write the content to '
-                            f'scratch_pad extracted_values and produce your '
-                            f'output. Do NOT try different range '
-                            f'specifications on a file this small.'
+                            f'If it does, produce your output. Do NOT try '
+                            f'different range specifications on a file this small.'
                         )
 
                 # Append advisory sufficiency hint (non-blocking) if present
@@ -2735,91 +2552,29 @@ def process_mcp_batch(
                     f'showing first {tool_result_limit:,}]\n' + result_content
                 )
 
-        # Auto-populate scratch pad from materialized MCP results so
-        # extracted values survive context truncation.
-        #
-        # IMPORTANT: Navigation tools (get_task, list_sections, etc.)
-        # produce metadata (IDs, names, structure) — NOT answer content.
-        # Storing navigation metadata in extracted_values causes the
-        # sufficiency gate and "DATA ALREADY COLLECTED" logic to think
-        # the agent has real data when it only has pointers.  Navigation
-        # metadata is stored in a separate 'navigation_metadata' section
-        # so it survives truncation but doesn't trigger false sufficiency.
-        #
-        # NOTE: We intentionally do NOT reset retrievals_since_last_write
-        # here.  Only explicit agent scratch_pad writes should reset the
-        # retrieval spiral counter.  Harness auto-populates are invisible
-        # to the agent and resetting the counter here masks spirals where
-        # the agent keeps retrieving without ever reviewing what it found.
-        # Gate: skip negative summaries to avoid polluting
-        # extracted_values with "no relevant content" noise.
+        # Auto-populate navigation_metadata only (not extracted_values).
+        # Tool outputs remain in conversation context — the agent writes
+        # to extracted_values explicitly when it needs to hold a value
+        # for a later step.
         _batch_inner_for_capture = mcp_client.strip_mcp_prefix(blk.name)
         _is_nav_tool = _batch_inner_for_capture in _NAVIGATION_TOOL_NAMES
         if (
             _mat_summary
             and scratch_pad is not None
             and not _is_negative_summary(_mat_summary)
+            and _is_nav_tool
         ):
-            if _is_nav_tool:
-                # Navigation metadata → separate section (does NOT count
-                # toward extracted_values_count for sufficiency checks).
-                scratch_pad.append_section(
-                    'navigation_metadata',
-                    _mat_summary,
-                    round_num,
-                )
-                logger.info(
-                    'Auto-populated scratch pad navigation_metadata '
-                    'from materialized %s summary (%d chars)',
-                    blk.name,
-                    len(_mat_summary),
-                )
-            else:
-                scratch_pad.append_section(
-                    'extracted_values',
-                    _mat_summary,
-                    round_num,
-                )
-                logger.info(
-                    'Auto-populated scratch pad extracted_values '
-                    'from materialized %s summary (%d chars)',
-                    blk.name,
-                    len(_mat_summary),
-                )
-        elif _mat_summary and _is_negative_summary(_mat_summary):
+            scratch_pad.append_section(
+                'navigation_metadata',
+                _mat_summary,
+                round_num,
+            )
             logger.info(
-                'Skipped auto-capture of negative summary from %s: %s',
+                'Auto-populated scratch pad navigation_metadata '
+                'from materialized %s summary (%d chars)',
                 blk.name,
-                _mat_summary[:80],
+                len(_mat_summary),
             )
-
-        # Sub-threshold auto-capture: for retrieval results under the
-        # materialization threshold (no Haiku summary), capture a compact
-        # version of relevant chunks directly to extracted_values.  This
-        # ensures data survives context eviction even when the agent
-        # doesn't manually write to scratch pad.
-        if (
-            not _mat_summary
-            and scratch_pad is not None
-            and _inner_name in ('retrieve_internal', 'retrieve_external')
-            and not is_empty_tool_output(output)
-            and not _skip_materialize
-        ):
-            _compact = _compact_retrieval_for_scratch_pad(
-                raw_output,
-                blk.input.get('query', ''),
-            )
-            if _compact:
-                scratch_pad.append_section(
-                    'extracted_values',
-                    _compact,
-                    round_num,
-                )
-                logger.info(
-                    'Sub-threshold auto-capture from %s (%d chars)',
-                    blk.name,
-                    len(_compact),
-                )
 
         # Task-data-first nudge: append to retrieval results when the
         # agent hasn't checked task data yet.  Escalates in severity

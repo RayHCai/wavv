@@ -181,6 +181,12 @@ class ExecutionState:
     circuit_breaker: CircuitBreakerState = field(default_factory=CircuitBreakerState)
     async_state: AsyncState = field(default_factory=AsyncState)
 
+    # Context degradation: set to True after conversation truncation.
+    # Used to gate destructive scratch pad writes (write_section /
+    # replace_section on extracted_values) that could destroy data
+    # when the agent is operating with incomplete context.
+    context_truncated: bool = False
+
     # Remaining top-level fields (progress, context management, skills)
     last_checkpointed_count: int = 0
     last_nudge_rounds: dict[str, int] = field(default_factory=dict)

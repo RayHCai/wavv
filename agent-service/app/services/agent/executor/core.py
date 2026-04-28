@@ -56,8 +56,6 @@ from .constants import (
     _PINNED_SKILLS_MAX_CHARS,
     _PLAN_ALIGNMENT_INTERVAL,
     _RECLASS_CHECK_INTERVAL,
-    _RETRIEVAL_SPIRAL_HARD_BLOCK_FIRES,
-    _RETRIEVAL_WITHOUT_WRITE_THRESHOLD,
     _SYNTHESIS_GUARD_THRESHOLD,
     _TOTAL_RETRIEVAL_PIVOT_THRESHOLD,
     _URGENT_CHECKPOINT_THRESHOLD,
@@ -209,41 +207,31 @@ def _build_initial_messages(
     if doc_citations_text:
         user_parts.append(doc_citations_text)
 
-    # Scratch pad
+    # Scratch pad — capped to avoid competing with conversation history
     if scratch_pad is not None:
-        sp_summary = scratch_pad.to_summary()
+        sp_summary = scratch_pad.to_capped_summary(max_chars=4000)
         if sp_summary and sp_summary != '(scratch pad is empty)':
             user_parts.append(
-                '## Scratch Pad (AUTHORITATIVE)\n\n'
-                'Your working notes from prior attempts. The '
-                'extracted_values section is authoritative: if it '
-                'contains data for a field, use it directly in your '
-                'output — do NOT re-run retrievals to confirm values '
-                'already recorded here.\n\n' + sp_summary
+                '## Scratch Pad\n\n'
+                'Your working notes. Contains any data points you set '
+                'aside for later use.\n\n' + sp_summary
             )
 
     # Evaluator feedback for retry with same plan
     if evaluator_feedback:
-        ev_count = 0
-        if scratch_pad is not None:
-            ev_count = scratch_pad.extracted_values_count()
         user_parts.append(
             '## RETRY ATTEMPT — FOCUS ON EVALUATOR FEEDBACK\n\n'
-            '**This is a retry attempt.** You already have data in your '
-            f'scratch pad ({ev_count} extracted values). Review the '
-            'evaluator feedback below and address the specific issues.\n\n'
+            '**This is a retry attempt.** Review the evaluator feedback '
+            'below and address the specific issues.\n\n'
             f'Evaluator feedback:\n{evaluator_feedback}'
         )
     elif prior_attempt_output is not None:
-        sp_count = scratch_pad.extracted_values_count() if scratch_pad else 0
         user_parts.append(
             '## RETRY ATTEMPT\n\n'
-            '**This is a retry attempt.** You have data from the prior '
-            f'attempt ({sp_count} extracted values in the scratch pad). '
-            'Do NOT repeat research that already produced results in the '
-            'scratch pad. However, if the plan includes retrieval phases '
-            'for data NOT yet in the scratch pad (e.g., workpapers, '
-            'returns, supporting documents), execute those phases.\n\n'
+            '**This is a retry attempt.** Do NOT repeat research that '
+            'already produced results. If the plan includes retrieval '
+            'phases for data you have not yet found, execute those '
+            'phases.\n\n'
             'When you have all needed data, call `submit_output` to deliver '
             'your final answer.'
         )
@@ -536,6 +524,9 @@ def execute(  # noqa: PLR0915
                     messages, target_budget
                 )
 
+                # Mark context as degraded — gates destructive scratch pad writes
+                state.context_truncated = True
+
                 # Build eviction stubs from dropped rounds
                 eviction_stubs = _build_eviction_stubs(dropped_rounds)
 
@@ -548,22 +539,15 @@ def execute(  # noqa: PLR0915
                 if len(messages) > 1 and not has_truncation_notice:
                     notice_parts = [
                         'NOTE: Earlier conversation was truncated to fit '
-                        'the context window.',
+                        'the context window. You already processed the '
+                        'evicted data — use what you learned from it.',
                     ]
                     if eviction_stubs:
                         notice_parts.append(
                             'The following tool calls were evicted:\n' + eviction_stubs
                         )
-                    if scratch_pad and scratch_pad.extracted_values_count() > 0:
-                        _ev_text = scratch_pad.read_section('extracted_values')
-                        notice_parts.append(
-                            'DATA ALREADY COLLECTED (use directly — do not '
-                            're-retrieve):\n' + _ev_text[:2000]
-                        )
-                    # If only navigation metadata exists (no real content),
-                    # tell the agent to proceed with retrieval / data extraction
-                    # rather than thinking it already has the answer.
-                    elif scratch_pad:
+                    # Navigation metadata hint (not answer content)
+                    if scratch_pad:
                         _nav_text = scratch_pad.read_section('navigation_metadata')
                         if _nav_text:
                             notice_parts.append(
@@ -575,12 +559,9 @@ def execute(  # noqa: PLR0915
                                 'or download linked files to get content.'
                             )
                     notice_parts.append(
-                        'RECOVERY: Call scratch_pad(action="read_section", '
-                        'section="extracted_values") to see collected data. '
-                        'If extracted_values has the data you need, '
-                        'proceed to produce your final output immediately. '
-                        'Do NOT call read_all — use targeted read_section '
-                        'calls for specific sections you need.'
+                        'If you set aside specific values in the scratch '
+                        'pad, call scratch_pad(action="read_section", '
+                        'section="extracted_values") to access them.'
                     )
                     messages.insert(
                         1,
@@ -876,78 +857,7 @@ def execute(  # noqa: PLR0915
                     f'available tools or record the gap and move on.'
                 )
 
-            # Priority 1: Retrieval spiral (escalating enforcement)
-            if (
-                nudge_msg is None
-                and state.calls.retrievals_since_last_write
-                >= _RETRIEVAL_WITHOUT_WRITE_THRESHOLD
-            ):
-                _rswl = state.calls.retrievals_since_last_write
-                state.calls.retrieval_spiral_fires += 1
-                _spiral_fires = state.calls.retrieval_spiral_fires
-                _sp_ev = (
-                    scratch_pad.extracted_values_count()
-                    if scratch_pad is not None
-                    else 0
-                )
-
-                if _spiral_fires >= _RETRIEVAL_SPIRAL_HARD_BLOCK_FIRES:
-                    # Hard block: disable retrieval tools entirely
-                    from .constants import _RETRIEVAL_TOOL_NAMES
-
-                    for _rt in _RETRIEVAL_TOOL_NAMES:
-                        state.circuit_breaker.disabled_tools.add(f'mcp_{_rt}')
-                    nudge_msg = (
-                        f'RETRIEVAL BLOCKED (spiral fired {_spiral_fires} times): '
-                        f'All retrieval tools are now DISABLED. You have '
-                        f'{_sp_ev} extracted values in your scratch pad.\n\n'
-                        f'You MUST produce your final output NOW using the '
-                        f'data already in your scratch pad. Call '
-                        f'scratch_pad(action="read_section", '
-                        f'section="extracted_values") to review your data, '
-                        f'then call submit_output immediately.\n\n'
-                        f'A partial answer using available data is ALWAYS '
-                        f'better than no answer. Do NOT attempt any further '
-                        f'retrieval — those tools will return errors.'
-                    )
-                    logger.warning(
-                        'Retrieval spiral hard-block at round %d '
-                        '(fires=%d, extracted=%d)',
-                        round_num + 1,
-                        _spiral_fires,
-                        _sp_ev,
-                    )
-                else:
-                    nudge_msg = (
-                        f'RETRIEVAL SPIRAL DETECTED: You have run {_rswl} '
-                        f'retrieval queries since your last scratch_pad '
-                        f'write. You are likely searching for data you '
-                        f'already have ({_sp_ev} extracted values exist).\n\n'
-                        f'REQUIRED ACTIONS (in order):\n'
-                        f'1. Call scratch_pad(action="read_section", '
-                        f'section="extracted_values") to review what you '
-                        f'already have.\n'
-                        f'2. If you retrieved ANY data — amounts, names, '
-                        f'dates, IDs, descriptions, rules — write those '
-                        f'findings to extracted_values NOW.\n'
-                        f'3. If extracted_values already has enough data, '
-                        f'produce your final output immediately.\n'
-                        f'4. If it genuinely does not, write what is still '
-                        f'missing to open_questions and search with a '
-                        f'DIFFERENT strategy.\n\n'
-                        f'WARNING: Next spiral detection will BLOCK all '
-                        f'retrieval tools permanently.'
-                    )
-                # Don't fully reset — each subsequent cycle fires faster,
-                # catching true spirals earlier (3 → 2 → 1 nudge gap).
-                state.calls.retrievals_since_last_write = max(
-                    0,
-                    state.calls.retrievals_since_last_write
-                    - _RETRIEVAL_WITHOUT_WRITE_THRESHOLD
-                    + 1,
-                )
-
-            # Priority 2: Fruitless retrieval pivot — the agent keeps
+            # Priority 1: Fruitless retrieval pivot — the agent keeps
             # reformulating queries (bypassing exact-match dedup) but
             # retrieval consistently returns low-relevance results.
             # Fires on either:
