@@ -46,6 +46,7 @@ from .constants import (
     _SCRATCH_PAD_TOOL_SCHEMA,
     _SEARCH_HISTORY_TOOL_SCHEMA,
     _SUBMIT_OUTPUT_TOOL_SCHEMA,
+    _SUMMARY_SINGLE_PASS_LIMIT,
     _TOOL_COST_TIERS,
 )
 
@@ -547,6 +548,9 @@ _RETRIEVAL_TOOLS: frozenset[str] = frozenset(
 )
 
 
+_DOCLING_EXTRACT_TOOL = 'download_file_docling_extract'
+
+
 def _build_summary_prompt(
     tool_name: str,
     task_description: str,
@@ -561,7 +565,27 @@ def _build_summary_prompt(
     _is_nav = _inner in _NAVIGATION_TOOLS
     _is_comment = _inner in _COMMENT_TOOLS
     _is_retrieval = _inner in _RETRIEVAL_TOOLS
+    _is_docling_extract = tool_name == _DOCLING_EXTRACT_TOOL
 
+    if _is_docling_extract:
+        return (
+            f'Given the question: "{task_description}"\n\n'
+            'This is the extracted text from a downloaded document '
+            '(OCR/Docling format). The document may be a tax form, '
+            'financial statement, or legal document.\n\n'
+            'Extract ALL data values from this content that could be '
+            'relevant to answering the question:\n'
+            '- ALL dollar amounts with their line/field labels\n'
+            '- ALL percentages, ratios, and dates\n'
+            '- Form type, form number, tax year, filing period\n'
+            '- Entity names, EINs, SSNs, account numbers\n'
+            '- Section/schedule/line references\n'
+            '- Calculation breakdowns and component values\n\n'
+            'CRITICAL: Do NOT skip values just because they seem '
+            'unrelated — the downstream task may need any of them. '
+            'Format as a bullet list of "field/label: value" pairs.\n\n'
+            f'Content (first 6000 chars):\n{summary_content[:6000]}'
+        )
     if _is_retrieval:
         return (
             f'Given the question: "{task_description}"\n\n'
@@ -803,6 +827,128 @@ def materialize_tool_result(
             'missing specific values you need.'
         )
     return result_content, _summary
+
+
+# ---------------------------------------------------------------------------
+# Multi-segment Docling summarization
+# ---------------------------------------------------------------------------
+
+_DOCLING_SEGMENT_SIZE = 5500  # chars per segment (leaves room for prompt)
+_DOCLING_SEGMENT_OVERLAP = 500  # overlap to avoid missing boundary values
+_DOCLING_MAX_SEGMENTS = 8  # cap Haiku calls per download
+_DOCLING_MIN_BUDGET_FOR_MULTI = 15  # minimum remaining calls for multi-segment
+
+
+def summarize_docling_segments(
+    extracted_text: str,
+    task_description: str,
+    call_budget: Any | None,
+    tracer: Any | None,
+    parent_span: Any | None,
+) -> str:
+    """Summarize a large Docling document in multiple segments.
+
+    Divides *extracted_text* into overlapping segments, summarizes each
+    with a task-focused Haiku call, and concatenates the results.
+    Falls back to head+tail sampling when budget is tight.
+    """
+    text_len = len(extracted_text)
+
+    # Short text — single pass is sufficient
+    if text_len <= _SUMMARY_SINGLE_PASS_LIMIT:
+        return _single_segment_summary(
+            extracted_text, task_description, call_budget, tracer, parent_span
+        )
+
+    # Budget-constrained fallback: head + tail sampling
+    if not has_budget(call_budget, _DOCLING_MIN_BUDGET_FOR_MULTI):
+        head = extracted_text[:4000]
+        tail = extracted_text[-2000:]
+        combined = head + '\n\n[... middle content omitted ...]\n\n' + tail
+        return _single_segment_summary(
+            combined, task_description, call_budget, tracer, parent_span
+        )
+
+    # Build overlapping segments
+    segments: list[str] = []
+    pos = 0
+    while pos < text_len and len(segments) < _DOCLING_MAX_SEGMENTS:
+        end = min(pos + _DOCLING_SEGMENT_SIZE, text_len)
+        segments.append(extracted_text[pos:end])
+        pos = end - _DOCLING_SEGMENT_OVERLAP
+        if pos >= text_len:
+            break
+
+    # Summarize each segment
+    segment_summaries: list[str] = []
+    for i, segment in enumerate(segments):
+        prompt = (
+            f'Given the question: "{task_description}"\n\n'
+            f'This is segment {i + 1}/{len(segments)} of a downloaded '
+            f'document (Docling OCR format).\n\n'
+            'Extract ALL values relevant to the question:\n'
+            '- Dollar amounts, percentages, dates, numeric values\n'
+            '- Form/schedule names, section/line references\n'
+            '- Entity names, EINs, jurisdictions\n'
+            '- Calculation details, methodology descriptions\n\n'
+            'If this segment has no relevant content, reply with '
+            '"[no relevant content in this segment]".\n\n'
+            f'Content:\n{segment}'
+        )
+        try:
+            resp = traced_llm_call(
+                model=_MATERIALIZATION_MODEL,
+                max_tokens=400,
+                messages=[{'role': 'user', 'content': prompt}],
+                call_budget=call_budget,
+                tracer=tracer,
+                trace_name=f'docling_segment_{i + 1}',
+                parent_span=parent_span,
+            )
+            seg_summary = extract_text(resp).strip()
+            if seg_summary and 'no relevant content' not in seg_summary.lower():
+                segment_summaries.append(
+                    f'[Segment {i + 1}/{len(segments)}]\n{seg_summary}'
+                )
+        except Exception:
+            logger.debug(
+                'Docling segment %d/%d summarization failed',
+                i + 1,
+                len(segments),
+                exc_info=True,
+            )
+
+    if not segment_summaries:
+        return extracted_text[:500].replace('\n', ' ')
+
+    return '\n\n'.join(segment_summaries)
+
+
+def _single_segment_summary(
+    text: str,
+    task_description: str,
+    call_budget: Any | None,
+    tracer: Any | None,
+    parent_span: Any | None,
+) -> str:
+    """Single-pass Haiku summary of a short text segment."""
+    if not has_budget(call_budget, 10):
+        return text[:500].replace('\n', ' ')
+
+    prompt = _build_summary_prompt(_DOCLING_EXTRACT_TOOL, task_description, text)
+    try:
+        resp = traced_llm_call(
+            model=_MATERIALIZATION_MODEL,
+            max_tokens=512,
+            messages=[{'role': 'user', 'content': prompt}],
+            call_budget=call_budget,
+            tracer=tracer,
+            trace_name='docling_single_summary',
+            parent_span=parent_span,
+        )
+        return extract_text(resp).strip()
+    except Exception:
+        return text[:500].replace('\n', ' ')
 
 
 # ---------------------------------------------------------------------------

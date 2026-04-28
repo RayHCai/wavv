@@ -129,6 +129,10 @@ class CacheState:
     # redundant Haiku summarisation calls when the same chunk appears
     # across multiple retrieval rounds within a single execution.
     materialization_cache: dict[str, str] = field(default_factory=dict)
+    # Cached Docling auto-extraction results keyed by download call_key.
+    # Ensures download cache hits return the augmented content, not just
+    # the raw metadata dict.
+    docling_extract_cache: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass

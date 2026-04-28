@@ -2,8 +2,12 @@ from __future__ import annotations
 
 import json
 import logging
+from pathlib import Path
 
 logger = logging.getLogger(__name__)
+
+_MAX_DOCLING_FILE_SIZE = 50 * 1024 * 1024  # 50 MB — skip larger files
+_MAX_EXTRACTED_TEXT_LEN = 500_000  # 500K chars cap on extracted text
 
 
 def _collect_texts(node: dict | list) -> list[str]:
@@ -63,3 +67,39 @@ def try_extract_text_from_json_string(raw: str) -> str | None:
         return None
     text = extract_docling_text(data)
     return text if text else None
+
+
+def extract_text_from_docling_file(file_path: str) -> str | None:
+    """Read a Docling JSON file from disk and extract text content.
+
+    Returns extracted text string, or ``None`` if the file is not Docling
+    JSON, doesn't exist, exceeds the size safety limit, or extraction
+    produces no text.  Memory-safe: checks file size before loading.
+    """
+    path = Path(file_path)
+    if not path.exists() or not path.is_file():
+        return None
+
+    # Size guard
+    file_size = path.stat().st_size
+    if file_size > _MAX_DOCLING_FILE_SIZE:
+        logger.warning(
+            'Docling file too large for auto-extraction: %s (%d bytes)',
+            file_path,
+            file_size,
+        )
+        return None
+
+    # Quick extension sniff — skip obvious non-JSON files
+    if path.suffix.lower() not in ('.json', ''):
+        return None
+
+    try:
+        raw = path.read_text(encoding='utf-8')
+    except (OSError, UnicodeDecodeError):
+        return None
+
+    extracted = try_extract_text_from_json_string(raw)
+    if extracted and len(extracted) > _MAX_EXTRACTED_TEXT_LEN:
+        extracted = extracted[:_MAX_EXTRACTED_TEXT_LEN]
+    return extracted

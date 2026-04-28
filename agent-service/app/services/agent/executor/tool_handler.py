@@ -45,6 +45,7 @@ from .constants import (
     _SMALL_FILE_MAX_ROWS,
     _SPIRAL_REPEAT_THRESHOLD,
     _SUBMIT_OUTPUT_TOOL_NAME,
+    _SUMMARY_SINGLE_PASS_LIMIT,
     _TRANSIENT_CIRCUIT_BREAKER_THRESHOLD,
 )
 from .dispatch import (
@@ -213,6 +214,122 @@ def _auto_extract_comment_text(
         len(lines),
         tool_name,
     )
+
+
+# ---------------------------------------------------------------------------
+# Auto-extract Docling content from downloaded files
+# ---------------------------------------------------------------------------
+
+_DOCLING_EXTRACT_SCRATCH_PAD_MAX = 3000  # max chars for scratch pad capture
+
+# Sentinel value set as _mat_summary when the Docling hook has already
+# materialized and captured the content — prevents redundant auto-capture.
+_DOCLING_AUTO_EXTRACTED_SENTINEL = '[docling-auto-extracted]'
+
+
+def _auto_extract_docling_download(
+    output: dict,
+    *,
+    scratch_pad: Any | None,
+    round_num: int,
+    workspace_dir: str | None,
+    call_budget: Any | None,
+    tracer: Any | None,
+    parent_span: Any | None,
+    task_description: str,
+    materialization_cache: dict[str, str] | None,
+) -> str | None:
+    """Auto-extract text from a downloaded Docling JSON file.
+
+    Called after ``download_file`` succeeds.  If the downloaded file is
+    Docling JSON, extracts text content, materializes it, summarizes it
+    (multi-segment for large docs), and persists to scratch pad.
+
+    Returns an augmented result-content string to replace the download
+    metadata, or ``None`` if the file is not Docling JSON.
+    """
+    if not isinstance(output, dict):
+        return None
+
+    file_path = output.get('path')
+    if not file_path:
+        return None
+
+    from app.services.agent.tools.docling_utils import extract_text_from_docling_file
+
+    extracted_text = extract_text_from_docling_file(file_path)
+    if not extracted_text:
+        return None  # not Docling JSON, or extraction failed
+
+    logger.info(
+        'Auto-extracted %d chars of text from Docling download: %s',
+        len(extracted_text),
+        file_path,
+    )
+
+    filename = output.get('filename', 'unknown')
+    size_bytes = output.get('size_bytes', 0)
+
+    # --- Materialize extracted text to workspace file ---
+    mat_summary = ''
+    result_body = ''
+    if workspace_dir:
+        mat_content = f'[Docling text extracted from {filename}]\n{extracted_text}'
+        result_body, mat_summary = materialize_tool_result(
+            content=mat_content,
+            tool_name='download_file_docling_extract',
+            round_num=round_num,
+            workspace_dir=workspace_dir,
+            call_budget=call_budget,
+            tracer=tracer,
+            parent_span=parent_span,
+            task_description=task_description,
+            materialization_cache=materialization_cache,
+        )
+
+    # --- Multi-segment summarization for large documents ---
+    if len(extracted_text) > _SUMMARY_SINGLE_PASS_LIMIT and not mat_summary.strip():
+        from .dispatch import summarize_docling_segments
+
+        mat_summary = summarize_docling_segments(
+            extracted_text,
+            task_description,
+            call_budget,
+            tracer,
+            parent_span,
+        )
+
+    # If materialization didn't happen, build inline preview
+    if not result_body:
+        preview = summarize_large_output(extracted_text, 4000)
+        result_body = f'[Docling text auto-extracted from {filename}]\n\n{preview}'
+
+    # Build augmented download result
+    augmented = (
+        f'Downloaded: {filename} ({size_bytes:,} bytes) → {file_path}\n\n'
+        f'** DOCLING DOCUMENT — TEXT AUTO-EXTRACTED **\n\n'
+        f'{result_body}'
+    )
+
+    # --- Persist to scratch pad ---
+    if scratch_pad is not None and mat_summary.strip():
+        sp_content = (
+            f'[downloaded document: {filename} @ round {round_num}]\n'
+            f'{mat_summary[:_DOCLING_EXTRACT_SCRATCH_PAD_MAX]}'
+        )
+        scratch_pad.append_section('extracted_values', sp_content, round_num)
+        logger.info(
+            'Auto-captured Docling download to scratch pad (%d chars)',
+            len(sp_content),
+        )
+    elif scratch_pad is not None and extracted_text:
+        sp_content = (
+            f'[downloaded document: {filename} @ round {round_num}]\n'
+            f'{extracted_text[:_DOCLING_EXTRACT_SCRATCH_PAD_MAX]}'
+        )
+        scratch_pad.append_section('extracted_values', sp_content, round_num)
+
+    return augmented
 
 
 # ---------------------------------------------------------------------------
@@ -1574,14 +1691,18 @@ def process_response_blocks(
                 _seen_tool_calls[_call_key] = output
                 last_tool_output = output
                 output_str = str(output)
+                # Use cached Docling extraction if available
+                _cached_docling = state.cache.docling_extract_cache.get(_call_key)
+                _display_content = _cached_docling or summarize_large_output(
+                    output_str, tool_result_limit
+                )
                 tool_results.append(
                     {
                         'type': 'tool_result',
                         'tool_use_id': block.id,
                         'content': (
                             '[Cache hit — identical download_file call '
-                            'already ran]\n\n'
-                            + summarize_large_output(output_str, tool_result_limit)
+                            'already ran]\n\n' + _display_content
                         ),
                     }
                 )
@@ -1685,6 +1806,7 @@ def process_response_blocks(
                 )
 
                 # Store result in download cache
+                _docling_augmented: str | None = None
                 if block.name == ToolName.DOWNLOAD:
                     download_call_cache[_call_key] = output
                     progress_tracker.record_event(
@@ -1692,6 +1814,22 @@ def process_response_blocks(
                         round_num,
                         detail=block.input.get('filename', ''),
                     )
+                    # Auto-extract Docling JSON content
+                    _docling_augmented = _auto_extract_docling_download(
+                        output,
+                        scratch_pad=scratch_pad,
+                        round_num=round_num,
+                        workspace_dir=workspace_dir,
+                        call_budget=call_budget,
+                        tracer=tracer,
+                        parent_span=parent_span,
+                        task_description=task.task_description,
+                        materialization_cache=_materialization_cache,
+                    )
+                    if _docling_augmented is not None:
+                        state.cache.docling_extract_cache[_call_key] = (
+                            _docling_augmented
+                        )
 
                 # Store result in python cache
                 if block.name == ToolName.PYTHON:
@@ -1746,8 +1884,14 @@ def process_response_blocks(
                 output_str = str(output)
 
                 # Materialize large results to workspace files
+                # Docling auto-extract override: if the download hook
+                # already extracted and materialized the content, use its
+                # augmented output directly.
                 _mat_summary = ''
-                if (
+                if _docling_augmented is not None:
+                    result_content = _docling_augmented
+                    _mat_summary = _DOCLING_AUTO_EXTRACTED_SENTINEL
+                elif (
                     workspace_dir
                     and len(output_str) > _MATERIALIZATION_THRESHOLD
                     and block.name
@@ -1794,6 +1938,7 @@ def process_response_blocks(
                 _single_is_nav = _single_inner in _NAVIGATION_TOOL_NAMES
                 if (
                     _mat_summary
+                    and _mat_summary != _DOCLING_AUTO_EXTRACTED_SENTINEL
                     and scratch_pad is not None
                     and not _is_negative_summary(_mat_summary)
                     and block.name

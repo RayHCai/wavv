@@ -48,6 +48,10 @@ _RECLASS_CHECK_INTERVAL = 5  # check reclassification every N rounds
 _NEGATIVE_FINDING_MAX_LEN = 200
 _SMALL_FILE_MAX_ROWS = 5
 
+# Document summarization: texts at or below this character count are
+# summarized in a single LLM pass; longer texts use multi-segment chunking.
+_SUMMARY_SINGLE_PASS_LIMIT = 6000
+
 # Consecutive low-relevance retrievals before re-firing task-data nudge
 _LOW_RELEVANCE_REFIRE_THRESHOLD = 2
 
