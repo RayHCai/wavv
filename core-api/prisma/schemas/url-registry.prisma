@@ -106,6 +106,7 @@ model UrlRegistry {
   @@index([urlType, status, lastCrawledAt])
   @@index([domain, urlType])
   @@index([classifierConfidence])
+  @@index([contentDocumentId])
 }
 
 model CrawlSource {

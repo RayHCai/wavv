@@ -57,6 +57,10 @@ model Citation {
   documentName String?
   pageNumber   Int?
 
+  // Original crawled URL — populated for crawler-sourced documents by
+  // looking up UrlRegistry.url via contentDocumentId at persist time.
+  sourceUrl String?
+
   // Snippet shown on hover + relevance score from the reranker.
   snippet String?
   score   Float?

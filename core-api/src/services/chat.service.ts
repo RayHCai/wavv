@@ -44,6 +44,7 @@ export interface CitationPayload {
     pageNumber?: number | null;
     snippet?: string | null;
     score?: number | null;
+    sourceUrl?: string | null;
     metadata?: Record<string, unknown> | null;
 }
 
@@ -109,6 +110,28 @@ export class ChatService {
             return { count: 0 };
         }
 
+        // Batch-lookup source URLs for crawler-sourced documents so
+        // citations carry a clickable link back to the original page.
+        const docIds = [
+            ...new Set(
+                citations
+                    .map((c) => c.documentId)
+                    .filter((id): id is string => !!id),
+            ),
+        ];
+
+        const urlEntries =
+            docIds.length > 0
+                ? await prisma.urlRegistry.findMany({
+                    where: { contentDocumentId: { in: docIds } },
+                    select: { contentDocumentId: true, url: true },
+                })
+                : [];
+
+        const docIdToUrl = new Map(
+            urlEntries.map((e) => [e.contentDocumentId!, e.url]),
+        );
+
         const result = await prisma.citation.createMany({
             data: citations.map((c) => ({
                 agentTaskId,
@@ -119,6 +142,11 @@ export class ChatService {
                 pageNumber: c.pageNumber ?? null,
                 snippet: c.snippet ?? null,
                 score: c.score ?? null,
+                sourceUrl:
+                    c.sourceUrl ??
+                    (c.documentId
+                        ? (docIdToUrl.get(c.documentId) ?? null)
+                        : null),
                 metadata:
                     c.metadata === null || c.metadata === undefined
                         ? Prisma.JsonNull
