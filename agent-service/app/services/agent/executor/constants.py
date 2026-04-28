@@ -478,9 +478,13 @@ _SCRATCH_PAD_TOOL_SCHEMA: dict = {
         'a later query, calculation, or cross-reference — keep extremely lean), '
         '"open_questions" (unresolved questions), "current_hypothesis" '
         '(working theory about the answer). You can also create custom sections. '
-        'Do NOT duplicate tool output here — it is already in your conversation '
-        'context. Only store data points you cannot act on yet but will need '
-        'in a later step. Persists across all re-plan attempts.'
+        'IMPORTANT: Earlier conversation rounds WILL be evicted from your '
+        'context window as the conversation grows. Any data you extract '
+        '(amounts, names, dates, IDs, form numbers) MUST be written to '
+        'extracted_values immediately — if you do not persist it here, you '
+        'WILL lose it when context truncation occurs. Write key findings '
+        'the same round you discover them. Keep entries lean (values only, '
+        'no verbose prose). Persists across all re-plan attempts.'
     ),
     'input_schema': {
         'type': 'object',
@@ -515,10 +519,11 @@ _SCRATCH_PAD_TOOL_SCHEMA: dict = {
             'content': {
                 'type': 'string',
                 'description': (
-                    'Content to write or append. Only store data points '
-                    'you will need in a later step (values, names, IDs, '
-                    'references). Do NOT dump tool output here — it is '
-                    'already in your context. '
+                    'Content to write or append. Store key data points '
+                    '(dollar amounts, names, dates, IDs, form numbers, '
+                    'references) — keep lean, values only. Write findings '
+                    'immediately when extracted; context will be truncated '
+                    'and you will lose unwritten data. '
                     'Required for write_section and append_section actions.'
                 ),
             },

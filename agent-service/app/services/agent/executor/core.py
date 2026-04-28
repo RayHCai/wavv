@@ -539,8 +539,8 @@ def execute(  # noqa: PLR0915
                 if len(messages) > 1 and not has_truncation_notice:
                     notice_parts = [
                         'NOTE: Earlier conversation was truncated to fit '
-                        'the context window. You already processed the '
-                        'evicted data — use what you learned from it.',
+                        'the context window. Data from evicted rounds was '
+                        'auto-persisted to your scratch pad.',
                     ]
                     if eviction_stubs:
                         notice_parts.append(
@@ -558,11 +558,29 @@ def execute(  # noqa: PLR0915
                                 'data. Use mcp_retrieve_internal, python3, '
                                 'or download linked files to get content.'
                             )
-                    notice_parts.append(
-                        'If you set aside specific values in the scratch '
-                        'pad, call scratch_pad(action="read_section", '
-                        'section="extracted_values") to access them.'
+                    # Direct the agent to read its persisted data
+                    _ev_text = (
+                        scratch_pad.read_section('extracted_values')
+                        if scratch_pad
+                        else ''
                     )
+                    if _ev_text:
+                        notice_parts.append(
+                            'IMPORTANT: Your scratch pad extracted_values '
+                            'section contains data from earlier rounds. '
+                            'Call scratch_pad(action="read_all") to review '
+                            'everything that was persisted. Work from your '
+                            'scratch pad — do NOT attempt to re-extract '
+                            'data you already have.'
+                        )
+                    else:
+                        notice_parts.append(
+                            'WARNING: Your scratch pad extracted_values is '
+                            'EMPTY. If you extracted data in earlier rounds '
+                            'but did not write it to the scratch pad, that '
+                            'data is now LOST. Write all key findings to '
+                            'scratch pad immediately as you discover them.'
+                        )
                     messages.insert(
                         1,
                         {
