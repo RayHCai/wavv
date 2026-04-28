@@ -76,6 +76,7 @@ def run_checkpoint(
     tracer: Any | None = None,
     *,
     output_produced: bool = False,
+    activity_summary: str = '',
 ) -> CheckpointResult | None:
     """Run a lightweight checkpoint evaluation.
 
@@ -134,6 +135,7 @@ def run_checkpoint(
         f'- Open questions: {open_qs[: TruncationLimit.CHECKPOINT_FIELD] if open_qs else "(none)"}\n'
         f'- Current hypothesis: {hypothesis[: TruncationLimit.CHECKPOINT_FIELD] if hypothesis else "(none)"}'
         + ev_sample_text
+        + (f'\n- Recent activity: {activity_summary}' if activity_summary else '')
         + required_fields_text
         + '\n\nIMPORTANT: The agent is on_track ONLY if the extracted '
         'values actually address the success criteria and required '

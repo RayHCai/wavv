@@ -853,6 +853,8 @@ class ProgressTracker(BaseModel):
 
     events: list[ProgressEvent] = Field(default_factory=list)
     _lock: threading.Lock = PrivateAttr(default_factory=threading.Lock)
+    _reads_since_last_write: int = PrivateAttr(default=0)
+    _last_write_round: int = PrivateAttr(default=-1)
 
     def record_event(
         self,
@@ -871,6 +873,21 @@ class ProgressTracker(BaseModel):
                     detail=detail,
                 )
             )
+
+    def record_read(self) -> None:
+        """Track a scratch pad read (read_section or read_all)."""
+        with self._lock:
+            self._reads_since_last_write += 1
+
+    def record_write(self, round_num: int) -> None:
+        """Reset read counter on any scratch pad write."""
+        with self._lock:
+            self._reads_since_last_write = 0
+            self._last_write_round = round_num
+
+    def is_read_stagnating(self, threshold: int = 5) -> bool:
+        """True if reads-without-writes exceeds threshold."""
+        return self._reads_since_last_write >= threshold
 
     def has_progress_since(self, round_num: int) -> bool:
         """True if any events were recorded after the given round."""

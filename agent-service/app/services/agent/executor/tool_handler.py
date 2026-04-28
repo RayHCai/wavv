@@ -38,6 +38,7 @@ from .constants import (
     _EVIDENCE_TOOL_NAME,
     _HUMAN_INPUT_TOOL_NAME,
     _INSPECT_RETRIEVALS_TOOL_NAME,
+    _KEYWORD_DUMP_MIN_WORDS,
     _LOOKUP_SKILL_TOOL_NAME,
     _LOW_RELEVANCE_REFIRE_THRESHOLD,
     _LOW_RELEVANCE_SCORE_THRESHOLD,
@@ -617,6 +618,35 @@ def _extract_chunk_scores(raw_output: Any) -> list[float]:
         return scores
 
 
+def _extract_doc_categories(raw_output: Any) -> list[str]:
+    """Extract document category/type labels from retrieval output."""
+    categories: list[str] = []
+    try:
+        data = raw_output
+        if isinstance(data, list):
+            for item in data:
+                if isinstance(item, dict) and item.get('type') == 'text':
+                    data = json.loads(item['text'])
+                    break
+        elif isinstance(data, str):
+            data = json.loads(data)
+        if not isinstance(data, dict):
+            return []
+        for chunk in data.get('chunks', data.get('results', []))[:10]:
+            if isinstance(chunk, dict):
+                cat = (
+                    chunk.get('category')
+                    or chunk.get('document_type')
+                    or chunk.get('doc_type')
+                    or ''
+                )
+                if cat and cat not in categories:
+                    categories.append(cat)
+    except Exception:
+        pass
+    return categories
+
+
 # ---------------------------------------------------------------------------
 # ToolBlockResult — returned by process_response_blocks()
 # ---------------------------------------------------------------------------
@@ -928,6 +958,7 @@ def process_response_blocks(
                     # writes to extracted_values into appends to prevent
                     # overwriting good data with a lossy version.
                     _old_ev_count = 0
+                    progress_tracker.record_write(round_num)
                     if sp_section == 'extracted_values' and state.context_truncated:
                         scratch_pad.append_section(sp_section, sp_content, round_num)
                         state.calls.retrievals_since_last_write = 0
@@ -1036,6 +1067,7 @@ def process_response_blocks(
                 elif sp_action == 'append_section' and scratch_pad is not None:
                     scratch_pad.append_section(sp_section, sp_content, round_num)
                     state.calls.retrievals_since_last_write = 0
+                    progress_tracker.record_write(round_num)
                     total = len(scratch_pad.read_section(sp_section))
                     result_text = f'Appended to "{sp_section}" ({total} chars total).'
 
@@ -1058,6 +1090,7 @@ def process_response_blocks(
                         sp_text = scratch_pad.read_section(sp_section)
                     else:
                         sp_text = ''
+                    progress_tracker.record_read()
                     tracer.tool_call(
                         tool='scratch_pad',
                         inputs=block.input,
@@ -1073,6 +1106,7 @@ def process_response_blocks(
                     )
 
                 elif sp_action == 'read_all':
+                    progress_tracker.record_read()
                     if scratch_pad is not None:
                         # Compact extracted_values first to avoid bloated
                         # read_all responses that get immediately evicted.
@@ -1776,6 +1810,75 @@ def process_response_blocks(
                         state.calls.consecutive_low_relevance,
                     )
 
+                # --- Retrieval query quality gate ---
+                # Detect keyword dumps (many loose words, no question
+                # structure) and inject reformulation guidance.  The
+                # call still proceeds but the agent gets an inline
+                # warning in the result so it can fix subsequent queries.
+                if _is_retrieval:
+                    _rq_raw = block.input.get('query', '')
+                    _rq_words = _rq_raw.split()
+                    _rq_word_count = len(_rq_words)
+                    _rq_has_question = any(
+                        w in _rq_raw.lower()
+                        for w in (
+                            'what',
+                            'which',
+                            'how',
+                            'where',
+                            'why',
+                            'does',
+                            'is',
+                            'are',
+                            'was',
+                            'were',
+                            'find',
+                            'show',
+                            'list',
+                            'get',
+                        )
+                    )
+                    _rq_has_question_mark = '?' in _rq_raw
+                    # Keyword dump heuristic: 8+ words with no question
+                    # words and no question mark, OR mostly dollar amounts /
+                    # numbers crammed together.
+                    _rq_is_keyword_dump = (
+                        _rq_word_count >= _KEYWORD_DUMP_MIN_WORDS
+                        and not _rq_has_question
+                        and not _rq_has_question_mark
+                    )
+                    if _rq_is_keyword_dump:
+                        logger.info(
+                            'Retrieval query quality gate: keyword dump '
+                            'detected (%d words, no question structure): %r',
+                            _rq_word_count,
+                            _rq_raw[:120],
+                        )
+                        # Inject guidance — the call still proceeds but the
+                        # agent sees this warning before the results.
+                        if not state._retrieval_quality_warned:
+                            state._retrieval_quality_warned = True
+                            _quality_hint = (
+                                'QUERY QUALITY WARNING: Your retrieval '
+                                'query looks like a keyword dump rather '
+                                'than a natural-language question. '
+                                'Keyword dumps produce poor RAG results '
+                                'because they match on noise rather than '
+                                'semantic intent.\n\n'
+                                'For your NEXT retrieval, use a focused '
+                                'natural-language question. Examples:\n'
+                                '- "What is the breakdown of Other '
+                                'Deductions on the CT-1120 for 2021?"\n'
+                                '- "Schedule D supporting workpaper for '
+                                'deductions totaling $290M"\n'
+                                '- "Find the filed Connecticut corporate '
+                                'tax return for ACME Inc 2021"\n\n'
+                                'Target ONE specific document or data '
+                                'point per query.'
+                            )
+                            # We'll prepend this to the tool result later.
+                            block.input['_quality_warning'] = _quality_hint
+
                 # --- Retrieval cache: deduplicate by query text ---
                 if _rc_inner in (
                     'retrieve_internal',
@@ -2461,6 +2564,31 @@ def process_mcp_batch(
             else:
                 state.calls.consecutive_low_relevance = 0
 
+            # Auto-populate search_log with retrieval provenance so the
+            # agent has a persistent record of what queries were run, what
+            # they returned, and where the gaps are.  This survives context
+            # truncation and prevents duplicate or missed searches.
+            if scratch_pad is not None:
+                _sl_query = blk.input.get('query', '(no query)')
+                _sl_num_chunks = len(_chunk_scores) if _chunk_scores else 0
+                _sl_avg_score = (
+                    f'{sum(_chunk_scores) / len(_chunk_scores):.2f}'
+                    if _chunk_scores
+                    else 'n/a'
+                )
+                _sl_doc_types = _extract_doc_categories(raw_output)
+                _sl_types_str = (
+                    ', '.join(_sl_doc_types[:5]) if _sl_doc_types else 'unknown'
+                )
+                _sl_entry = (
+                    f'Round {round_num + 1}: {_inner_name}("{_sl_query}") '
+                    f'-> {_new_chunk_count} new chunks '
+                    f'(of {_sl_num_chunks} total), '
+                    f'avg_score={_sl_avg_score}, '
+                    f'types=[{_sl_types_str}]'
+                )
+                scratch_pad.append_section('search_log', _sl_entry, round_num)
+
         else:
             # Non-retrieval MCP tools: detect linked documents and register
             # them in the citation registry so the LLM uses [N] markers.
@@ -2600,6 +2728,11 @@ def process_mcp_batch(
                     'contain the answer directly. Call these BEFORE '
                     'doing more retrieval searches.'
                 )
+
+        # Prepend retrieval query quality warning if present
+        _quality_warn = blk.input.pop('_quality_warning', None)
+        if _quality_warn:
+            result_content = _quality_warn + '\n\n---\n\n' + result_content
 
         tool_results.append(
             {

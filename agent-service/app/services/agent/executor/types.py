@@ -194,3 +194,4 @@ class ExecutionState:
     progress_tracker: ProgressTracker = field(default_factory=ProgressTracker)
     replan_fire_counts: dict[str, int] = field(default_factory=dict)
     pending_uploads: list[dict] = field(default_factory=list)
+    _retrieval_quality_warned: bool = False

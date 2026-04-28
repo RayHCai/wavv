@@ -19,12 +19,20 @@ _COMPRESS_THRESHOLD = TruncationLimit.COMPRESS_THRESHOLD
 # Nudge heuristics (hardcoded — not per-skill configurable)
 _NUDGE_IDLE_ROUNDS = 5
 _NUDGE_COOLDOWN = 3
+_LOW_BUDGET_ROUNDS_THRESHOLD = 5  # remaining rounds to trigger low-budget nudge
+_READ_STAGNATION_MIN_UNPRODUCTIVE = (
+    3  # consecutive unproductive rounds for read stagnation
+)
 
 # Final-round synthesis guard: when the agent has used this fraction of its
 # total rounds without producing output (via submit_output), inject a hard
 # nudge demanding immediate synthesis.  Fires once per execution.
 _SYNTHESIS_GUARD_THRESHOLD = 0.65
 _URGENT_CHECKPOINT_THRESHOLD = 0.7
+
+# Fuzzy stagnation: detect near-identical tool sets that alternate
+_FUZZY_STAGNATION_WINDOW = 6
+_FUZZY_STAGNATION_OVERLAP = 0.8  # 80% tool-name overlap = stagnating
 
 # Loop structural constants — never scale with task complexity.
 _CHECKPOINT_INTERVAL = 5
@@ -47,6 +55,7 @@ _RECLASS_CHECK_INTERVAL = 5  # check reclassification every N rounds
 # Heuristic thresholds for tool-handler nudges
 _NEGATIVE_FINDING_MAX_LEN = 200
 _SMALL_FILE_MAX_ROWS = 5
+_KEYWORD_DUMP_MIN_WORDS = 8  # min words to flag query as keyword dump
 
 # Document summarization: texts at or below this character count are
 # summarized in a single LLM pass; longer texts use multi-segment chunking.
@@ -57,6 +66,11 @@ _LOW_RELEVANCE_REFIRE_THRESHOLD = 2
 
 # Total retrieval calls before critical task-data nudge
 _CRITICAL_RETRIEVAL_THRESHOLD = 4
+
+# Retrieval pivot: min calls before considering search strategy pivot
+_RETRIEVAL_PIVOT_MIN_CALLS = 2
+# Open questions: min lines before triggering early pivot
+_OPEN_QUESTIONS_MIN_LINES = 2
 
 # Retrieval tool names (inner, without MCP prefix).  These get special
 # error handling: a single server error returns an empty-with-warning
@@ -489,7 +503,11 @@ _SCRATCH_PAD_TOOL_SCHEMA: dict = {
         'Sections: "extracted_values" (numbers, names, dates, IDs, formulas, '
         'references to tool outputs — values only, no prose), '
         '"open_questions" (unresolved questions), "current_hypothesis" '
-        '(working theory about the answer). You can also create custom sections.\n'
+        '(working theory about the answer), '
+        '"search_log" (auto-populated — records every retrieval query, '
+        'result count, relevance scores, and document categories; '
+        'check this before running new searches to avoid duplicates). '
+        'You can also create custom sections.\n'
         'WHAT TO WRITE: Only concrete values you will need later for '
         'calculations, cross-references, or the final answer. Examples: '
         '"Total revenue: $1,234,567", "Client: Acme Corp", '
@@ -578,6 +596,7 @@ _SEARCH_HISTORY_TOOL_NAME = 'search_conversation_history'
 _SEARCH_HISTORY_TOOL_SCHEMA: dict = {
     'name': _SEARCH_HISTORY_TOOL_NAME,
     'description': (
+        '[Cost: free — no budget consumed] '
         'Search the full conversation history (all tool calls and results) '
         'using keyword matching. Returns matching messages with context. '
         'This is your PRIMARY way to recall detailed content from earlier '

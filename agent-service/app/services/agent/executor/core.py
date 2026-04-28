@@ -48,14 +48,20 @@ from .constants import (
     _EARLY_ANSWER_CAP_MARGIN,
     _EARLY_ANSWER_MAX_PROGRESS,
     _ERROR_CIRCUIT_BREAKER_THRESHOLD,
+    _FUZZY_STAGNATION_OVERLAP,
+    _FUZZY_STAGNATION_WINDOW,
     _INTERVAL_CAP_MARGIN,
+    _LOW_BUDGET_ROUNDS_THRESHOLD,
     _LOW_RELEVANCE_CONSECUTIVE_THRESHOLD,
     _MAX_PLAN_AMENDMENTS,
     _NUDGE_COOLDOWN,
     _NUDGE_IDLE_ROUNDS,
+    _OPEN_QUESTIONS_MIN_LINES,
     _PINNED_SKILLS_MAX_CHARS,
     _PLAN_ALIGNMENT_INTERVAL,
+    _READ_STAGNATION_MIN_UNPRODUCTIVE,
     _RECLASS_CHECK_INTERVAL,
+    _RETRIEVAL_PIVOT_MIN_CALLS,
     _SYNTHESIS_GUARD_THRESHOLD,
     _TOTAL_RETRIEVAL_PIVOT_THRESHOLD,
     _URGENT_CHECKPOINT_THRESHOLD,
@@ -425,6 +431,11 @@ def execute(  # noqa: PLR0915
     _stagnation_window = 4  # consecutive rounds with same tool set
     _recent_tool_sets: list[frozenset[str]] = []
 
+    # Fuzzy stagnation: detect near-identical tool sets that alternate
+    # (e.g. {scratch_pad, lookup_skill} → {scratch_pad} → repeat).
+    # Track tool-name frequency over a wider window.
+    _recent_tool_bags: list[frozenset[str]] = []
+
     from app.services.agent.tools.http_utils import CircuitBreaker as _CircuitBreaker
 
     _web_search_breaker = _CircuitBreaker(threshold=3)
@@ -501,6 +512,62 @@ def execute(  # noqa: PLR0915
             msg_size = sum(len(json.dumps(m, default=str)) for m in messages)
             soft_threshold = int(context_budget * 0.6)
             if msg_size > soft_threshold:
+                # ---- PRE-TRUNCATION: persist execution progress ----
+                # Write a concise execution state snapshot to scratch pad
+                # so the agent can recover after context eviction.
+                if scratch_pad is not None:
+                    _remaining_rounds = max_tool_rounds - round_num - 1
+                    _retrieval_count = state.calls.total_retrieval_calls
+                    _has_output = final_output is not None
+                    _open_qs = scratch_pad.read_section('open_questions') or ''
+                    _progress_snapshot = (
+                        f'[auto-saved at round {round_num + 1}/'
+                        f'{max_tool_rounds}]\n'
+                        f'rounds_remaining: {_remaining_rounds}\n'
+                        f'retrieval_calls_made: {_retrieval_count}\n'
+                        f'has_output: {_has_output}\n'
+                        f'task_data_checked: '
+                        f'{state.calls.has_checked_task_data}\n'
+                    )
+                    if _open_qs:
+                        _progress_snapshot += (
+                            f'open_questions_summary: {_open_qs[:300]}\n'
+                        )
+                    # Determine next action based on state
+                    if _has_output:
+                        _progress_snapshot += (
+                            'next_action: OUTPUT ALREADY PRODUCED — '
+                            'call submit_output if not already done\n'
+                        )
+                    elif _remaining_rounds <= _LOW_BUDGET_ROUNDS_THRESHOLD:
+                        _progress_snapshot += (
+                            'next_action: LOW BUDGET — synthesize '
+                            'output from scratch pad NOW, do not '
+                            'start new searches\n'
+                        )
+                    elif _retrieval_count >= _RETRIEVAL_PIVOT_MIN_CALLS and _open_qs:
+                        _progress_snapshot += (
+                            'next_action: PIVOT SEARCH STRATEGY — '
+                            'previous retrievals did not answer open '
+                            'questions, try different query approach '
+                            '(by dollar amount, form type, or '
+                            'download linked files)\n'
+                        )
+                    else:
+                        _progress_snapshot += (
+                            'next_action: CONTINUE — search for supporting documents\n'
+                        )
+                    scratch_pad.write_section(
+                        'execution_progress',
+                        _progress_snapshot,
+                        round_num,
+                    )
+                    logger.info(
+                        'Pre-truncation: saved execution progress to '
+                        'scratch pad at round %d',
+                        round_num + 1,
+                    )
+
                 # Save full conversation before truncating
                 if workspace_dir:
                     try:
@@ -559,27 +626,52 @@ def execute(  # noqa: PLR0915
                                 'data. Use mcp_retrieve_internal, python3, '
                                 'or download linked files to get content.'
                             )
-                    # Direct the agent to read its persisted data
+
+                    # ---- POST-TRUNCATION: inject execution state + directive ----
+                    # Read the persisted progress snapshot and inject it as
+                    # a concrete next-action directive instead of the generic
+                    # "review your scratch pad" message.
+                    _progress_text = (
+                        scratch_pad.read_section('execution_progress')
+                        if scratch_pad
+                        else ''
+                    )
                     _ev_text = (
                         scratch_pad.read_section('extracted_values')
                         if scratch_pad
                         else ''
                     )
+                    if _progress_text:
+                        notice_parts.append(
+                            'EXECUTION STATE (auto-saved before truncation):\n'
+                            + _progress_text
+                            + '\n\nCRITICAL: Follow the next_action above. '
+                            'Do NOT re-read your scratch pad in a loop. '
+                            'Do NOT re-call lookup_skill. '
+                            'Do NOT repeat searches you already did. '
+                            'Either (a) try a NEW search with a DIFFERENT '
+                            'strategy, or (b) synthesize your output NOW '
+                            'from existing data.'
+                        )
                     if _ev_text:
                         notice_parts.append(
                             'Your scratch pad extracted_values has data '
-                            'from earlier rounds — review it with '
-                            'scratch_pad(action="read_all"). For full '
-                            'content behind those values, use '
-                            'search_conversation_history.'
+                            'from earlier rounds. Use it directly — do '
+                            'NOT call scratch_pad(read_all) first. '
+                            'For full content behind those values, call '
+                            'search_conversation_history(query="<keyword>") '
+                            'which is FREE (no budget cost). Do NOT '
+                            'call scratch_pad(read_all) or scratch_pad(read_section) '
+                            'as your next action — go straight to '
+                            'search_conversation_history or submit_output.'
                         )
                     else:
                         notice_parts.append(
                             'Your scratch pad extracted_values is empty. '
-                            'Use search_conversation_history to look up '
-                            'tool outputs from evicted rounds. Going '
-                            'forward, note key values (amounts, names, '
-                            'IDs) in scratch_pad as you discover them.'
+                            'Call search_conversation_history(query="<keyword>") '
+                            'to look up tool outputs from evicted rounds — '
+                            'this tool is FREE (no budget cost). Do NOT '
+                            'call scratch_pad(read_all) as your next action.'
                         )
                     messages.insert(
                         1,
@@ -589,13 +681,15 @@ def execute(  # noqa: PLR0915
                         },
                     )
 
-            # ---- Build system blocks (cached static — never changes) --------
+            # ---- Build system blocks -----------------------------------------
+            # Block 1 (static): base instructions + catalog summary (cached).
+            # Block 2 (variable): pinned skills — lives in the system prompt
+            # so it does NOT consume context_budget and is immune to
+            # conversation truncation.  Gets its own cache breakpoint so
+            # rounds where skills don't change still hit the cache.
             system_blocks: list[dict[str, Any]] = list(_static_system_blocks)
 
-            dynamic_parts: list[str] = []
             if _pinned_skills:
-                # Cap total pinned-skills size to avoid context bloat that
-                # triggers aggressive truncation and evicts tool results.
                 _skills_parts: list[str] = []
                 _skills_total = 0
                 for _sk in _pinned_skills:
@@ -604,10 +698,18 @@ def execute(  # noqa: PLR0915
                     _skills_parts.append(_sk)
                     _skills_total += len(_sk)
                 if _skills_parts:
-                    dynamic_parts.append(
-                        '# Discovered Skills (pinned mid-execution)\n\n'
-                        + '\n\n---\n\n'.join(_skills_parts)
+                    system_blocks.append(
+                        {
+                            'type': 'text',
+                            'text': (
+                                '# Discovered Skills (pinned mid-execution)\n\n'
+                                + '\n\n---\n\n'.join(_skills_parts)
+                            ),
+                            'cache_control': {'type': 'ephemeral'},
+                        }
                     )
+
+            dynamic_parts: list[str] = []
             if call_budget is not None and call_budget.at_warning_threshold:
                 _cheap_remaining = plan.budget.cheap_call_budget - _cheap_calls_used
                 _expensive_remaining = (
@@ -881,8 +983,63 @@ def execute(  # noqa: PLR0915
             # Fires on either:
             #   a) N consecutive low-relevance retrievals, OR
             #   b) M total retrieval calls with no meaningful extracted values
+            #   c) 2+ retrieval calls with extracted_values still containing
+            #      only question-document data (no answer-document data)
             _sp_ev = scratch_pad.extracted_values_count() if scratch_pad else 0
             _has_task_id = bool(task.input_context.get('task_id'))
+            # Check for "question document only" pattern: agent retrieved
+            # something but scratch pad only has the input data, not
+            # supporting workpapers/schedules.
+            _early_pivot_needed = (
+                state.calls.total_retrieval_calls >= _RETRIEVAL_PIVOT_MIN_CALLS
+                and _sp_ev > 0
+                and scratch_pad is not None
+                and not state.calls.has_checked_task_data
+                and not _last_nudge_rounds.get('_retrieval_fallback_fired')
+            )
+            if _early_pivot_needed:
+                _ev_text = scratch_pad.read_section('extracted_values') or ''
+                _open_qs = scratch_pad.read_section('open_questions') or ''
+                # Heuristic: if open_questions still mentions the original
+                # query terms and we have retrievals but nothing new, the
+                # agent found the question doc but not the answer doc.
+                if (
+                    _open_qs
+                    and len(_open_qs.strip().splitlines()) >= _OPEN_QUESTIONS_MIN_LINES
+                ):
+                    _early_pivot_needed = True
+                else:
+                    _early_pivot_needed = False
+
+            if nudge_msg is None and _early_pivot_needed:
+                _total_r = state.calls.total_retrieval_calls
+                _last_nudge_rounds['_retrieval_fallback_fired'] = True
+                nudge_msg = (
+                    f'RETRIEVAL PIVOT: You have made {_total_r} retrieval '
+                    f'calls but your scratch pad still has open questions. '
+                    f'Your retrieval likely returned the question document '
+                    f'(e.g. the notice) — not the supporting documents '
+                    f'(workpapers, filed returns, schedules).\n\n'
+                    f'FALLBACK LADDER — try these in order:\n'
+                    f'1. Search by SPECIFIC DOLLAR AMOUNT (e.g. "$290,929,708" '
+                    f'or "290929708") — amounts are unique identifiers\n'
+                    f'2. Search for the FORM TYPE (e.g. "CT-1120 Schedule D" '
+                    f'or "Form 1120 Other Deductions")\n'
+                    f'3. Search for WORKPAPER or SUPPORTING SCHEDULE by name\n'
+                    f'4. Check task comments (mcp_list_task_comments) for '
+                    f'references to specific documents\n'
+                    f'5. Download and inspect linked files directly\n\n'
+                    f'Use ONE focused query per retrieval call. Do NOT '
+                    f'repeat keyword dumps.'
+                )
+                logger.info(
+                    'Early retrieval pivot (fallback ladder) at round %d: '
+                    'total_retrievals=%d, ev_count=%d, open_qs present',
+                    round_num + 1,
+                    _total_r,
+                    _sp_ev,
+                )
+
             if nudge_msg is None and (
                 state.calls.consecutive_low_relevance
                 >= _LOW_RELEVANCE_CONSECUTIVE_THRESHOLD
@@ -1103,6 +1260,34 @@ def execute(  # noqa: PLR0915
             else:
                 _consecutive_unproductive += 1
 
+            # ---- Read-only stagnation detection ----
+            # Catches loops where the agent reads scratch pad repeatedly
+            # without writing anything or using search_conversation_history.
+            if (
+                progress_tracker.is_read_stagnating(threshold=5)
+                and final_output is None
+                and not state.calls.budget_capped
+                and _consecutive_unproductive >= _READ_STAGNATION_MIN_UNPRODUCTIVE
+            ):
+                _read_count = progress_tracker._reads_since_last_write
+                messages.append(
+                    {
+                        'role': 'user',
+                        'content': (
+                            'READ-ONLY STAGNATION: You have read your scratch pad '
+                            f'{_read_count} times without '
+                            'writing any new data. Reading the same values repeatedly '
+                            'will not produce new information.\n\n'
+                            'MANDATORY: Either (a) call search_conversation_history '
+                            'to recall detailed content from earlier rounds, or '
+                            '(b) call submit_output NOW with your current data. '
+                            'Do NOT call scratch_pad(read_all) or scratch_pad(read_section) again.'
+                        ),
+                    }
+                )
+                # Reset to avoid spamming — give agent one chance to recover
+                progress_tracker._reads_since_last_write = 0
+
             # ---- Stagnation circuit breaker ----
             # Track the set of tool names used this round.  If the same
             # set repeats for _stagnation_window consecutive rounds and
@@ -1150,6 +1335,71 @@ def execute(  # noqa: PLR0915
                     }
                 )
 
+            # ---- Fuzzy stagnation circuit breaker ----
+            # Catches alternating-set loops that evade exact-match detection:
+            # e.g. {scratch_pad, lookup_skill} → {scratch_pad} → repeat.
+            _recent_tool_bags.append(_round_tool_names)
+            if len(_recent_tool_bags) > _FUZZY_STAGNATION_WINDOW:
+                _recent_tool_bags.pop(0)
+
+            if (
+                len(_recent_tool_bags) == _FUZZY_STAGNATION_WINDOW
+                and final_output is None
+                and not state.calls.budget_capped
+                and _consecutive_unproductive >= _FUZZY_STAGNATION_WINDOW
+            ):
+                # Compute the union of all tools and check overlap ratio.
+                _all_tools_union = frozenset().union(*_recent_tool_bags)
+                # Count how many rounds each tool appears in.
+                _tool_round_counts = {
+                    t: sum(1 for bag in _recent_tool_bags if t in bag)
+                    for t in _all_tools_union
+                }
+                # If the dominant tools (appearing in >50% of rounds) account
+                # for the vast majority of all tool calls, the agent is stuck.
+                _dominant = {
+                    t
+                    for t, c in _tool_round_counts.items()
+                    if c >= _FUZZY_STAGNATION_WINDOW * 0.5
+                }
+                if _dominant:
+                    _dominant_coverage = (
+                        sum(1 for bag in _recent_tool_bags if bag.issubset(_dominant))
+                        / _FUZZY_STAGNATION_WINDOW
+                    )
+                    if _dominant_coverage >= _FUZZY_STAGNATION_OVERLAP:
+                        max_tool_rounds = min(max_tool_rounds, round_num + 3)
+                        state.calls.budget_capped = True
+                        logger.warning(
+                            'Fuzzy stagnation breaker at round %d — '
+                            'tools %s dominate last %d rounds (%.0f%% '
+                            'coverage). Capping budget to %d.',
+                            round_num + 1,
+                            _dominant,
+                            _FUZZY_STAGNATION_WINDOW,
+                            _dominant_coverage * 100,
+                            max_tool_rounds,
+                        )
+                        messages.append(
+                            {
+                                'role': 'user',
+                                'content': (
+                                    f'LOOP DETECTED: You have been cycling between '
+                                    f'the same tools ({", ".join(sorted(_dominant))}) '
+                                    f'for {_FUZZY_STAGNATION_WINDOW} rounds without '
+                                    f'making progress. You are NOT advancing the '
+                                    f'task — you keep reading your scratch pad and '
+                                    f're-requesting skills without producing output.\n\n'
+                                    f'MANDATORY NEXT ACTION: Call submit_output on '
+                                    f'your very next turn. Use the data already in '
+                                    f'your scratch pad. If data is incomplete, set '
+                                    f'requires_human_review: true. Do NOT call '
+                                    f'scratch_pad(read_all), lookup_skill, or '
+                                    f'search_conversation_history again.'
+                                ),
+                            }
+                        )
+
             # ---- Mid-execution checkpoint ---
             if (
                 scratch_pad is not None
@@ -1158,6 +1408,25 @@ def execute(  # noqa: PLR0915
                 and (round_num + 1) % plan.checkpoint_interval == 0
             ):
                 from app.services.agent.checkpoint_evaluator import run_checkpoint
+
+                # Build activity summary so the checkpoint can detect
+                # read-only loops and other stagnation patterns.
+                _recent_events = [
+                    e
+                    for e in progress_tracker.events
+                    if e.round_num > round_num - plan.checkpoint_interval
+                ]
+                _write_count = sum(
+                    1
+                    for e in _recent_events
+                    if e.event_type in ('new_value_extracted', 'hypothesis_updated')
+                )
+                _read_count = progress_tracker._reads_since_last_write
+                _activity_summary = (
+                    f'{_write_count} scratch pad writes, '
+                    f'{_read_count} reads since last write, '
+                    f'{_consecutive_unproductive} consecutive idle rounds'
+                )
 
                 _checkpoint = run_checkpoint(
                     task,
@@ -1168,6 +1437,7 @@ def execute(  # noqa: PLR0915
                     call_budget,
                     tracer,
                     output_produced=final_output is not None,
+                    activity_summary=_activity_summary,
                 )
                 if _checkpoint and not _checkpoint.on_track:
                     _concerns = (
