@@ -230,7 +230,7 @@ _DOCLING_AUTO_EXTRACTED_SENTINEL = '[docling-auto-extracted]'
 def _auto_extract_docling_download(
     output: dict,
     *,
-    scratch_pad: Any | None,
+    scratch_pad: Any | None,  # noqa: ARG001
     round_num: int,
     workspace_dir: str | None,
     call_budget: Any | None,
@@ -303,25 +303,6 @@ def _auto_extract_docling_download(
     if not result_body:
         preview = summarize_large_output(extracted_text, 4000)
         result_body = f'[Docling text auto-extracted from {filename}]\n\n{preview}'
-
-    # Auto-persist extraction summary to scratch pad so key data points
-    # survive context truncation.  Uses extracted_values (not a private
-    # section) so the agent sees them when it reads the scratch pad.
-    if (
-        mat_summary
-        and scratch_pad is not None
-        and not _is_negative_summary(mat_summary)
-    ):
-        _ev_content = (
-            f'[auto-extracted from {filename} @ round {round_num}]\n{mat_summary}'
-        )
-        scratch_pad.append_section('extracted_values', _ev_content, round_num)
-        logger.info(
-            'Auto-persisted Docling extraction summary to extracted_values '
-            '(%d chars, round %d)',
-            len(mat_summary),
-            round_num,
-        )
 
     # Build augmented download result
     return (
@@ -597,8 +578,9 @@ def _materialize_retrieval_digest(
         lines.append('')
 
     lines.append(
-        'Record findings in scratch pad before the next retrieval. '
-        'Use Python to read the full JSON if you need additional detail.'
+        'If any key values above (amounts, dates, IDs, names) are needed '
+        'for your answer, note them in scratch_pad extracted_values now. '
+        'For full text, use search_conversation_history later.'
     )
 
     digest = '\n'.join(lines)
@@ -2085,10 +2067,10 @@ def process_response_blocks(
                             f'showing first {tool_result_limit:,}]\n' + result_content
                         )
 
-                # Auto-populate scratch pad sections from materialized summaries.
-                # Navigation tools → navigation_metadata.
-                # Retrieval / Docling extractions → extracted_values (handled
-                # separately in batch path and _auto_extract_docling_download).
+                # Auto-populate navigation_metadata from materialized summaries.
+                # Navigation tools → navigation_metadata (small, structural).
+                # Retrieval / Docling data is NOT auto-written — the agent
+                # is nudged inline to persist key values itself (lean entries).
                 _single_inner = (
                     mcp_client.strip_mcp_prefix(block.name)
                     if mcp_client.is_mcp_tool(block.name)
@@ -2574,7 +2556,6 @@ def process_mcp_batch(
         # Auto-populate scratch pad sections from materialized summaries.
         _batch_inner_for_capture = mcp_client.strip_mcp_prefix(blk.name)
         _is_nav_tool = _batch_inner_for_capture in _NAVIGATION_TOOL_NAMES
-        _is_retrieval_tool = _inner_name in ('retrieve_internal', 'retrieve_external')
         if (
             _mat_summary
             and scratch_pad is not None
@@ -2591,30 +2572,6 @@ def process_mcp_batch(
                 'from materialized %s summary (%d chars)',
                 blk.name,
                 len(_mat_summary),
-            )
-
-        # Auto-persist retrieval summaries to extracted_values so key
-        # data points survive context truncation.
-        if (
-            _mat_summary
-            and scratch_pad is not None
-            and not _is_negative_summary(_mat_summary)
-            and _is_retrieval_tool
-        ):
-            _query = blk.input.get('query', '')
-            _ev_tag = f'[auto from {_inner_name} @ round {round_num}]'
-            if _query:
-                _ev_tag += f' query: {_query[:80]}'
-            _ev_content = f'{_ev_tag}\n{_mat_summary}'
-            scratch_pad.append_section('extracted_values', _ev_content, round_num)
-            # Reset spiral counter — auto-write counts as a write
-            state.calls.retrievals_since_last_write = 0
-            logger.info(
-                'Auto-persisted retrieval summary to extracted_values '
-                '(%d chars, round %d, tool %s)',
-                len(_mat_summary),
-                round_num,
-                blk.name,
             )
 
         # Task-data-first nudge: append to retrieval results when the

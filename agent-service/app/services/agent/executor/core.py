@@ -212,9 +212,7 @@ def _build_initial_messages(
         sp_summary = scratch_pad.to_capped_summary(max_chars=4000)
         if sp_summary and sp_summary != '(scratch pad is empty)':
             user_parts.append(
-                '## Scratch Pad\n\n'
-                'Your working notes. Contains any data points you set '
-                'aside for later use.\n\n' + sp_summary
+                '## Scratch Pad (lean index — values only)\n\n' + sp_summary
             )
 
     # Evaluator feedback for retry with same plan
@@ -539,8 +537,11 @@ def execute(  # noqa: PLR0915
                 if len(messages) > 1 and not has_truncation_notice:
                     notice_parts = [
                         'NOTE: Earlier conversation was truncated to fit '
-                        'the context window. Data from evicted rounds was '
-                        'auto-persisted to your scratch pad.',
+                        'the context window. Evicted rounds are gone from '
+                        'your context, but their full content is still '
+                        'searchable via search_conversation_history. Your '
+                        'scratch pad extracted_values (if any) are also '
+                        'still available.',
                     ]
                     if eviction_stubs:
                         notice_parts.append(
@@ -566,20 +567,19 @@ def execute(  # noqa: PLR0915
                     )
                     if _ev_text:
                         notice_parts.append(
-                            'IMPORTANT: Your scratch pad extracted_values '
-                            'section contains data from earlier rounds. '
-                            'Call scratch_pad(action="read_all") to review '
-                            'everything that was persisted. Work from your '
-                            'scratch pad — do NOT attempt to re-extract '
-                            'data you already have.'
+                            'Your scratch pad extracted_values has data '
+                            'from earlier rounds — review it with '
+                            'scratch_pad(action="read_all"). For full '
+                            'content behind those values, use '
+                            'search_conversation_history.'
                         )
                     else:
                         notice_parts.append(
-                            'WARNING: Your scratch pad extracted_values is '
-                            'EMPTY. If you extracted data in earlier rounds '
-                            'but did not write it to the scratch pad, that '
-                            'data is now LOST. Write all key findings to '
-                            'scratch pad immediately as you discover them.'
+                            'Your scratch pad extracted_values is empty. '
+                            'Use search_conversation_history to look up '
+                            'tool outputs from evicted rounds. Going '
+                            'forward, note key values (amounts, names, '
+                            'IDs) in scratch_pad as you discover them.'
                         )
                     messages.insert(
                         1,

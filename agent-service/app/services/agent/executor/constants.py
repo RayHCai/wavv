@@ -207,7 +207,19 @@ _COST_AWARENESS_PROMPT = (
     'gives you the actual supporting documents. Do NOT skip step 4 — task '
     'comments and linked files alone rarely contain enough data to produce '
     'a complete answer. Retrieval searches find the workpapers and schedules '
-    'that contain the numbers, breakdowns, and details you need.'
+    'that contain the numbers, breakdowns, and details you need.\n\n'
+    '## Memory Strategy\n\n'
+    'You have three memory tiers — use each for its purpose:\n'
+    '1. **scratch_pad** — Lean index of key values only (amounts, names, '
+    'dates, IDs, formulas, short references). NOT for full text or prose. '
+    'Write values the round you discover them.\n'
+    '2. **search_conversation_history** — Full-content recall. Use this to '
+    'look up complete tool outputs, document text, or retrieval chunks from '
+    'earlier rounds. This is your primary way to revisit detailed content.\n'
+    '3. **Tool outputs / downloaded files** — The raw data itself. Re-read '
+    'workspace files or re-inspect tools when you need exact content.\n\n'
+    'The scratch pad is a quick-reference index, not a content store. '
+    'Keep it under 20 lines of extracted_values.'
 )
 
 # ---------------------------------------------------------------------------
@@ -257,9 +269,9 @@ _ASYNC_MAX_POLLS = 2
 # Spiral detection — exact-match repeated calls
 _SPIRAL_REPEAT_THRESHOLD = 3
 
-# Raw-truncation detection: skip auto-stashing a preview into extracted_values
-# when the text is just a truncated blob (no Docling extraction) and exceeds
-# this character length — it would bloat the scratch pad.
+# Raw-truncation detection: when the text is just a truncated blob
+# (no Docling extraction) and exceeds this character length, skip
+# materialization summaries — they would bloat context.
 _RAW_TRUNCATION_MIN_LEN = 1200
 
 # Retrieval-rate spiral — retrievals without a scratch_pad write
@@ -473,18 +485,20 @@ _SCRATCH_PAD_TOOL_NAME = 'scratch_pad'
 _SCRATCH_PAD_TOOL_SCHEMA: dict = {
     'name': _SCRATCH_PAD_TOOL_NAME,
     'description': (
-        'A structured key-value scratch pad with predefined sections. '
-        'Sections: "extracted_values" (data points you need to hold for '
-        'a later query, calculation, or cross-reference — keep extremely lean), '
+        'A lean index for key data points — NOT a full-content store. '
+        'Sections: "extracted_values" (numbers, names, dates, IDs, formulas, '
+        'references to tool outputs — values only, no prose), '
         '"open_questions" (unresolved questions), "current_hypothesis" '
-        '(working theory about the answer). You can also create custom sections. '
-        'IMPORTANT: Earlier conversation rounds WILL be evicted from your '
-        'context window as the conversation grows. Any data you extract '
-        '(amounts, names, dates, IDs, form numbers) MUST be written to '
-        'extracted_values immediately — if you do not persist it here, you '
-        'WILL lose it when context truncation occurs. Write key findings '
-        'the same round you discover them. Keep entries lean (values only, '
-        'no verbose prose). Persists across all re-plan attempts.'
+        '(working theory about the answer). You can also create custom sections.\n'
+        'WHAT TO WRITE: Only concrete values you will need later for '
+        'calculations, cross-references, or the final answer. Examples: '
+        '"Total revenue: $1,234,567", "Client: Acme Corp", '
+        '"See round 3 retrieve_internal for breakdown".\n'
+        'WHAT NOT TO WRITE: Full paragraphs of extracted text, entire '
+        'document contents, verbose summaries. Use search_conversation_history '
+        'to recall full tool outputs from earlier rounds.\n'
+        'Write key values the same round you discover them. '
+        'Persists across re-plan attempts.'
     ),
     'input_schema': {
         'type': 'object',
@@ -519,11 +533,10 @@ _SCRATCH_PAD_TOOL_SCHEMA: dict = {
             'content': {
                 'type': 'string',
                 'description': (
-                    'Content to write or append. Store key data points '
-                    '(dollar amounts, names, dates, IDs, form numbers, '
-                    'references) — keep lean, values only. Write findings '
-                    'immediately when extracted; context will be truncated '
-                    'and you will lose unwritten data. '
+                    'Content to write or append. Store ONLY key data points: '
+                    'dollar amounts, names, dates, IDs, form numbers, '
+                    'formulas, short references to tool outputs. '
+                    'One line per value. No full paragraphs or document text. '
                     'Required for write_section and append_section actions.'
                 ),
             },
@@ -565,11 +578,13 @@ _SEARCH_HISTORY_TOOL_NAME = 'search_conversation_history'
 _SEARCH_HISTORY_TOOL_SCHEMA: dict = {
     'name': _SEARCH_HISTORY_TOOL_NAME,
     'description': (
-        'Search across conversation history using keyword matching. '
-        'Returns matching messages with context. Use this to find specific '
-        'information from earlier tool calls or results without '
-        're-executing tools. Especially useful when the conversation has '
-        'been truncated to fit the context window.'
+        'Search the full conversation history (all tool calls and results) '
+        'using keyword matching. Returns matching messages with context. '
+        'This is your PRIMARY way to recall detailed content from earlier '
+        'rounds — full document text, retrieval chunks, tool outputs. '
+        'Use this instead of re-executing tools or dumping content into '
+        'the scratch pad. The scratch pad should hold only lean values; '
+        'use this tool to look up the full context behind those values.'
     ),
     'input_schema': {
         'type': 'object',
