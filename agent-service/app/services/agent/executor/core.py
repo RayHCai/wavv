@@ -179,8 +179,8 @@ def _build_initial_messages(
             'what tools to call and when. The plan is a strategy, not a '
             'checklist — if early results already answer the question, produce '
             'your output immediately rather than executing remaining steps. '
-            'When you have gathered all needed information, produce the final '
-            'output as a JSON object.\n\n' + plan.plan_text
+            'When you have gathered all needed information, call '
+            '`submit_output` to deliver your final answer.\n\n' + plan.plan_text
         )
     else:
         user_parts.append(
@@ -189,8 +189,8 @@ def _build_initial_messages(
             'action, briefly outline your strategy (what tools to use, what '
             'information to gather, and how to produce the final output). '
             'Then execute that strategy.\n\n'
-            'When you have gathered all needed information, produce the '
-            'final output as a JSON object.'
+            'When you have gathered all needed information, call '
+            '`submit_output` to deliver your final answer.'
         )
 
     # Task description and context
@@ -243,18 +243,19 @@ def _build_initial_messages(
             'scratch pad. However, if the plan includes retrieval phases '
             'for data NOT yet in the scratch pad (e.g., workpapers, '
             'returns, supporting documents), execute those phases.\n\n'
-            'When you have all needed data, produce your final JSON output.'
+            'When you have all needed data, call `submit_output` to deliver '
+            'your final answer.'
         )
 
     # Output schema requirement
     if skill.output_schema:
         user_parts.append(
             '## Output requirement\n\n'
-            'When you have gathered all needed information, your FINAL text '
-            'response MUST be a valid JSON object matching the required output '
-            'schema. Do NOT output prose, commentary, or partial results — '
-            'output ONLY the JSON object. Write it directly as your message '
-            'text — do NOT use python3 or bash to construct it.\n\n'
+            'When you have gathered all needed information, call the '
+            '`submit_output` tool to deliver your final answer. This is the '
+            'ONLY way to produce output — do NOT write raw JSON as a text '
+            'message. The tool will validate your submission against the '
+            'output contract.\n\n'
             f'Required schema:\n```json\n{json.dumps(skill.output_schema, indent=2)}\n```'
         )
 
@@ -431,6 +432,12 @@ def execute(  # noqa: PLR0915
     _last_nudge_rounds = state.last_nudge_rounds
     _last_checkpointed_count = state.last_checkpointed_count
 
+    # Stagnation circuit breaker: track recent tool-name sets to detect
+    # loops where the agent repeats the same tools without progress
+    # (e.g. scratch_pad(read_all) + search_conversation_history).
+    _stagnation_window = 4  # consecutive rounds with same tool set
+    _recent_tool_sets: list[frozenset[str]] = []
+
     from app.services.agent.tools.http_utils import CircuitBreaker as _CircuitBreaker
 
     _web_search_breaker = _CircuitBreaker(threshold=3)
@@ -554,12 +561,10 @@ def execute(  # noqa: PLR0915
                         )
                     notice_parts.append(
                         'RECOVERY: Call scratch_pad(action="read_all") '
-                        'to see what data you already have. Your '
-                        'extracted_values section contains findings '
-                        'from prior tool calls. Use it directly to '
-                        'produce your output — do NOT loop on '
-                        'search_conversation_history or re-call tools '
-                        'you already called.'
+                        'to see what data you already have. If you need '
+                        'data not captured in the scratch pad (e.g. IDs, '
+                        'task details), use search_conversation_history '
+                        'to find past tool results.'
                     )
                     messages.insert(
                         1,
@@ -1088,6 +1093,53 @@ def execute(  # noqa: PLR0915
                 _consecutive_unproductive = 0
             else:
                 _consecutive_unproductive += 1
+
+            # ---- Stagnation circuit breaker ----
+            # Track the set of tool names used this round.  If the same
+            # set repeats for _stagnation_window consecutive rounds and
+            # no new extracted values are produced, force a budget cap so
+            # the synthesis guard fires and the agent submits output.
+            _round_tool_names = frozenset(
+                tc['tool'] for tc in tool_calls_summary if 'tool' in tc
+            )
+            _recent_tool_sets.append(_round_tool_names)
+            if len(_recent_tool_sets) > _stagnation_window:
+                _recent_tool_sets.pop(0)
+
+            if (
+                len(_recent_tool_sets) == _stagnation_window
+                and final_output is None
+                and not state.calls.budget_capped
+                and len(set(_recent_tool_sets)) == 1  # all identical
+                and _consecutive_unproductive >= _stagnation_window
+            ):
+                # Force-cap budget to end the loop
+                max_tool_rounds = min(max_tool_rounds, round_num + 3)
+                state.calls.budget_capped = True
+                logger.warning(
+                    'Stagnation circuit breaker at round %d — '
+                    'same tools %s repeated %d times with no progress. '
+                    'Capping budget to %d.',
+                    round_num + 1,
+                    _round_tool_names,
+                    _stagnation_window,
+                    max_tool_rounds,
+                )
+                messages.append(
+                    {
+                        'role': 'user',
+                        'content': (
+                            f'STAGNATION DETECTED: You have called the same tools '
+                            f'({", ".join(sorted(_round_tool_names))}) for '
+                            f'{_stagnation_window} consecutive rounds without '
+                            f'producing new data. You are in a loop. '
+                            f'STOP repeating these calls. You have 2 rounds '
+                            f'remaining. Use your existing scratch_pad data to '
+                            f'call submit_output NOW. A partial answer is '
+                            f'better than no answer.'
+                        ),
+                    }
+                )
 
             # ---- Mid-execution checkpoint ---
             if (

@@ -81,7 +81,7 @@ class AgentOutput(BaseModel):
         default_factory=list,
         description=(
             'Structured list of uncertain elements. Each item corresponds '
-            'to a [DRAFT - REQUIRES REVIEW] marker in output_text. Empty '
+            'to a [DRAFT — REQUIRES REVIEW] marker in output_text. Empty '
             'list means the output has no flagged uncertainties.'
         ),
     )

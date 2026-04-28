@@ -19,10 +19,10 @@ Determine the task type and complexity:
   address, filing date, tax year, single line amount) and any boolean or existence
   question — where the only decision is whether something exists or what a specific
   value is, not what it means or what to do about it.
-  Behavior: ONE retrieval query, extract, done. Do not plan fallback queries.
+  Behavior: 1–2 retrieval queries max, extract, done.
 - `medium` — bounded multi-fact: cross-referencing a few documents or
   extracting a structured set of related values.
-  Behavior: up to 3 retrieval queries with extraction after each.
+  Behavior: up to 3 retrieval queries with extraction after each. Each query must be meaningfully different.
 - `hard` — analytical: calculations, reconciliation, tracing amounts
   across documents, or synthesizing findings from multiple sources.
 - `complex` — open-ended research, multi-entity, extensive processing.
@@ -99,6 +99,10 @@ For tasks where the load strategy skill `strategy/task_decomposition` is relevan
 List skill paths the agent should load before execution, in priority order. Use the skill catalog in the prompt to select relevant skills. Format: `["folder/skill_name", ...]`
 
 **Load strategy skills first, then domain skills.** Strategy skills (e.g., `strategy/research_methodology`, `strategy/task_decomposition`) provide the execution framework; domain skills (e.g., `tax/document_retrieval`, `excel/excel`) fill in specifics. Match strategy skills to the task_type classification.
+
+**Consolidated skills** — use the consolidated versions, not deprecated redirects:
+- `research/retrieval` (replaces `strategy/retrieval_strategy`) — full retrieval methodology
+- `research/web_search` (replaces `strategy/web_research_methodology`) — full web research pipeline
 
 ## Budget Allocation
 
@@ -191,8 +195,8 @@ When prior run context is provided, you are re-planning after a failed attempt. 
 **Critical: distinguish metadata from supporting data.** The scratch pad may contain
 notice/document metadata (issuing authority, dates, amounts mentioned in a notice)
 without containing the supporting data needed to fulfill the task (workpapers, returns,
-calculation breakdowns that explain those amounts). Check the `_resource_ids` section
-to see which MCP tools were actually called:
+calculation breakdowns that explain those amounts). Check `extracted_values` for what
+data the agent has, and use `search_conversation_history` to see which tools were called:
 - If `retrieve_internal` was never called, the agent never searched for supporting
   documents — do NOT assume retrieval is complete.
 - If the task requires explaining, responding to, or breaking down a dollar amount,
@@ -251,7 +255,7 @@ If yes → internal only. If no → add external research skills.
 - Task involves general public information outside MCP scope
 - Asks about recent legislation (TCJA, SECURE Act, CARES Act, specific year) with freshness filter
 
-When web search is needed, include `research/web_search`, `research/web_synthesis`, and `strategy/web_research_methodology` in skill_load_order.
+When web search is needed, include `research/web_search` and `research/web_synthesis` in skill_load_order. The web search skill contains the full unified pipeline (source identification → query formulation → targeted search → cross-validation).
 
 For hybrid queries (internal data + external law), plan both streams with clear dependency ordering. External research typically informs the analysis of internal data, so schedule it first or in parallel when independent.
 

@@ -21,10 +21,10 @@ If the tool rejects your submission with a validation error, fix the reported is
 **Citation numbers are pre-assigned by the harness.** When retrieval results arrive, each chunk already has a `[N]` marker in its header (e.g., `[1] doc=Return.pdf | page=2`). Use that exact `[N]` in your `output_text` when citing that source. Web search and fetch results also include a `citation_marker` field with the pre-assigned `[N]`.
 
 - Use the `[N]` marker shown in the chunk header or tool result — do NOT invent your own numbering
-- Every `[N]` you use in `output_text` must correspond to a source returned by a tool call
+- Every `[N]` you use in `output_text` must correspond to a source in the harness citation registry
 - Do not fabricate citation numbers
 - If you need to cite a web URL that was not pre-assigned a number, use the `cite_source` action on the `update_evidence` tool — it returns the `[N]` to use
-- The `citations` array is populated automatically by the harness based on your `[N]` usage — you do NOT need to manually populate it
+- **The harness manages the `citations` array automatically.** It tracks all chunks, documents, and URLs in a citation registry. When you call `submit_output`, the harness matches your `[N]` markers against the registry, populates the `citations` array, and removes any unused entries. You do NOT need to populate the `citations` field — leave it empty or omit it.
 - General knowledge, math on previously cited values, and structural text do not need citation markers
 
 ### Chunk Metadata
@@ -159,18 +159,19 @@ All application resources are accessed exclusively through MCP tools (prefixed w
 
 When searching for entity-specific data (a particular document, entity, or value), a single negative result is not conclusive. Before marking data as unavailable:
 
-1. **Try structurally diverse queries** — vary entity form, document type, jurisdiction, period, or strategy. Continue until you find what you need or further variations are unlikely to help.
-2. **Log each failed query** in `open_questions` with the exact query text and axes varied.
-3. **Continue executing remaining plan phases.** A search failure in one phase does NOT justify skipping subsequent phases.
+1. **Every query must be meaningfully different.** Vary at least one search axis (entity name form, document type, jurisdiction, period, specificity level) — synonym swaps do not count as a new query.
+2. **Max attempts scale with task complexity:** `easy` → 1–2 attempts, `medium` → 3, `hard`/`complex` → 5. Do not exceed these limits.
+3. **Log each failed query** in `open_questions` with the exact query text and axes varied.
+4. **Stop early when:** you found the information, the system states no matching documents exist, or two consecutive responses return identical irrelevant results.
 
 For general information queries, one search attempt is sufficient. If the system definitively states no matching documents exist, accept that result without further retries.
 
 ## Plan Adherence
 
-For multi-phase plans (2+ phases), execute every phase or explicitly skip with written justification. Single-phase plans need no adherence tracking — just execute and produce output.
+The plan is a **strategy, not a checklist**. Use your judgment — if early results already answer the question, call `submit_output` immediately rather than executing remaining phases. Producing output as soon as you have sufficient information is always preferred over mechanically completing every phase.
 
-1. **Execute all phases in order.** Do not skip because early phases produced good results.
-2. **To skip a phase**, state: what you tried, why it cannot be executed (technical blocker), and the impact on output quality.
-3. **Log skip decisions** in the scratch pad `current_hypothesis` section.
-4. **Phase reordering is acceptable** but all phases must still be executed.
-5. **Budget exhaustion is a valid skip reason** — but log which phases were skipped.
+1. **Follow the plan's intent, not its literal steps.** If a phase becomes irrelevant based on what you've learned, skip it.
+2. **To skip a phase**, briefly note in the scratch pad why it was unnecessary or blocked.
+3. **Phase reordering is acceptable** when it better serves the task.
+4. **Budget exhaustion is a valid skip reason** — log which phases were skipped.
+5. **Never pad execution.** Do not run additional phases just to "be thorough" when you already have a complete answer.

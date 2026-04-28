@@ -409,6 +409,23 @@ def summarize_large_output(output_str: str, limit: int) -> str:
     if len(output_str) <= limit:
         return output_str
 
+    # Delegate to the unified readable-text extractor first.  It handles
+    # both raw Docling JSON and Python tool output wrapping (dict with
+    # 'stdout' containing Docling JSON).  This covers the failure mode
+    # where ast.literal_eval chokes on large/escaped stdout strings.
+    readable = _extract_readable_for_summary(output_str)
+    if readable is not output_str and len(readable) < len(output_str):
+        # Extraction succeeded — truncate the readable text to limit
+        if len(readable) <= limit:
+            return readable
+        head = limit * 3 // 4
+        tail = limit // 4 - 40
+        return (
+            readable[:head]
+            + '\n\n... [truncated — extracted text too large] ...\n\n'
+            + readable[-tail:]
+        )
+
     # The Python tool returns {'exit_code': ..., 'stdout': ..., 'stderr': ...}.
     # Try to detect Docling JSON inside stdout.
     import ast

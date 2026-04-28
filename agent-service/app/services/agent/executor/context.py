@@ -274,8 +274,8 @@ def _build_eviction_stubs(dropped_rounds: list[list[dict]]) -> str:
                 # All evicted tools: direct to scratch pad first
                 stubs.append(
                     f'  - {name}({args_str}) — result evicted. '
-                    f'Use scratch_pad(action="read_all") to check '
-                    f'if the data was already captured.'
+                    f'Use scratch_pad(action="read_all") or '
+                    f'search_conversation_history to find this data.'
                 )
     return '\n'.join(stubs)
 

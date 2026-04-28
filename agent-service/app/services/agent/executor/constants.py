@@ -104,7 +104,7 @@ _TOOL_COST_TIERS: dict[str, str] = {
 }
 
 _MCP_CHEAP_PATTERNS = ('get_', 'download_', 'list_', 'read_')
-_MCP_EXPENSIVE_PATTERNS = ('create_', 'analyze_', 'search_')
+_MCP_EXPENSIVE_PATTERNS = ('create_', 'analyze_', 'search_', 'retrieve_')
 
 # ---------------------------------------------------------------------------
 # Human-readable display names for streaming UI
@@ -182,23 +182,25 @@ _COST_AWARENESS_PROMPT = (
     'Before calling a tool, consider what information you need and pick the cheapest tool '
     'that provides it:\n'
     '- Prefer direct file access over search when you know the document ID\n'
-    '- Prefer excel_inspect before excel_read_range (inspect is cheaper, gives structure)\n'
+    '- Prefer excel_inspect before excel_read_range (both are cheap, but inspect reveals structure first)\n'
+    '- Retrieval searches (retrieve_internal, retrieve_external) are expensive — exhaust task comments and linked files before using them\n'
     '- Prefer single MCP calls over sub-agent spawns for simple lookups\n'
     '- Use sub-agents only when genuinely parallel independent work is needed\n'
     '- Track your remaining budget — when running low, skip expensive tools entirely\n\n'
-    '## CRITICAL: Task-First Data Strategy\n\n'
+    '## CRITICAL: Resource Enumeration First\n\n'
     'When your input context references a task_id, project_id, or section_id, '
-    'ALWAYS check task-level data BEFORE doing broad retrieval searches:\n'
+    'enumerate available resources BEFORE doing retrieval searches:\n'
     '1. Call mcp_get_task to see the task details, linked files, and OTP code\n'
     '2. Call mcp_list_task_comments to read comments — they often contain the '
     'answer or critical context (rules, references, prior analysis)\n'
     '3. Open any linked files (download + read) since they are directly relevant\n'
     '4. ONLY THEN do retrieval searches (retrieve_internal/retrieve_external) if '
     'the task data and comments did not already answer the question\n\n'
-    'Task comments and linked files are the HIGHEST-VALUE data sources because '
-    'they were specifically attached to this task by a human. Retrieval searches '
-    'are broad and may return irrelevant results. Do not waste MCP budget on '
-    'retrieval when the answer is sitting in the task comments.'
+    'This follows the research methodology: discover what resources exist first, '
+    'then extract targeted data. Task comments and linked files are the '
+    'HIGHEST-VALUE data sources because they were specifically attached to this '
+    'task by a human. Retrieval searches are expensive and may return irrelevant '
+    'results.'
 )
 
 # ---------------------------------------------------------------------------
@@ -247,6 +249,11 @@ _ASYNC_MAX_POLLS = 2
 
 # Spiral detection — exact-match repeated calls
 _SPIRAL_REPEAT_THRESHOLD = 3
+
+# Raw-truncation detection: skip auto-stashing a preview into extracted_values
+# when the text is just a truncated blob (no Docling extraction) and exceeds
+# this character length — it would bloat the scratch pad.
+_RAW_TRUNCATION_MIN_LEN = 1200
 
 # Retrieval-rate spiral — retrievals without a scratch_pad write
 _RETRIEVAL_WITHOUT_WRITE_THRESHOLD = 3
@@ -475,12 +482,16 @@ _SCRATCH_PAD_TOOL_SCHEMA: dict = {
                     'read_all',
                 ],
                 'description': (
-                    'write_section: write content to a section (appends for '
-                    'extracted_values to prevent data loss); '
-                    'append_section: add text to a section; '
-                    'replace_section: explicitly overwrite a section (destructive); '
-                    'read_section: return content of a specific section; '
-                    'read_all: return all sections'
+                    "write_section: set a section's content. For most "
+                    'sections this OVERWRITES (destructive). For '
+                    '"extracted_values" only, it auto-APPENDS to prevent '
+                    'data loss. '
+                    'append_section: ADD text to the end of a section '
+                    '(always preserves existing content). '
+                    'replace_section: force-OVERWRITE any section including '
+                    'extracted_values (destructive). '
+                    'read_section: return content of a specific section. '
+                    'read_all: return all sections.'
                 ),
             },
             'section': {
@@ -662,8 +673,9 @@ _SUBMIT_OUTPUT_TOOL_SCHEMA: dict = {
                 'type': 'array',
                 'items': {'type': 'string'},
                 'description': (
-                    'Ordered citation sources. citations[i] is the source '
-                    'for inline marker [i+1] in output_text.'
+                    'Leave empty or omit — the harness auto-populates this '
+                    'from the citation registry by matching [N] markers in '
+                    'output_text. Unused registry entries are removed.'
                 ),
             },
             'uncertainty_items': {
@@ -699,7 +711,7 @@ _SUBMIT_OUTPUT_TOOL_SCHEMA: dict = {
                 },
                 'description': (
                     'Structured uncertainty list. Each entry corresponds '
-                    'to a [DRAFT - REQUIRES REVIEW] marker in output_text.'
+                    'to a [DRAFT — REQUIRES REVIEW] marker in output_text.'
                 ),
             },
         },

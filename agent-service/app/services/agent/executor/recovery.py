@@ -134,9 +134,10 @@ def _recover_json_output(  # noqa: PLR0911
                     'Extract the structured data from the following agent '
                     'output and return it as a valid JSON object with these '
                     'fields: "output_text" (string, the answer), "output_docs" '
-                    '(string array, document IDs referenced), "citations" '
-                    '(string array, source/chunk IDs for inline [N] markers), '
+                    '(string array, document IDs referenced), '
                     '"uncertainty_items" (array, empty if none). '
+                    'Do NOT include a "citations" field — the harness '
+                    'populates it automatically from the citation registry. '
                     'Use ALL available context (agent message, scratch pad '
                     'notes, and tool results) to populate the output fields. '
                     'Return ONLY the JSON object, no commentary.' + schema_hint

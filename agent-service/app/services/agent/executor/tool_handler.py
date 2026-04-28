@@ -38,6 +38,7 @@ from .constants import (
     _MAX_CITATION_REJECTIONS,
     _MAX_METADATA_LEAK_REJECTIONS,
     _NEGATIVE_FINDING_MAX_LEN,
+    _RAW_TRUNCATION_MIN_LEN,
     _RETRIEVAL_TOOL_NAMES,
     _SCRATCH_PAD_TOOL_NAME,
     _SEARCH_HISTORY_TOOL_NAME,
@@ -71,67 +72,6 @@ from .types import ExecutionContext, ExecutionState
 
 logger = logging.getLogger(__name__)
 
-# ---------------------------------------------------------------------------
-# ID fields that the harness auto-captures from MCP results.
-# Any key matching these patterns (case-insensitive suffix) will be stored
-# in a dedicated scratch pad section so the agent never loses them.
-# ---------------------------------------------------------------------------
-
-_ID_FIELD_SUFFIXES = (
-    '_id',
-    'Id',
-    '_ids',
-    'Ids',
-)
-_ID_FIELD_EXACT = frozenset(
-    {
-        'id',
-        'document_id',
-        'documentId',
-        'task_id',
-        'taskId',
-        'project_id',
-        'projectId',
-        'comment_id',
-        'commentId',
-        'chunk_id',
-        'chunkId',
-        'conversation_id',
-        'conversationId',
-        'section_id',
-        'sectionId',
-        'org_id',
-        'orgId',
-        'member_id',
-        'memberId',
-        'parent_id',
-        'parentId',
-        'original_filename',
-        'originalFilename',
-        's3Key',
-        's3_key',
-    }
-)
-
-# Fields that provide semantic context for IDs (e.g. a task's name, a file's
-# original filename).  Captured alongside IDs so the agent knows *what* each
-# ID refers to after context truncation.
-_CONTEXT_FIELD_EXACT = frozenset(
-    {
-        'name',
-        'title',
-        'filename',
-        'originalName',
-        'original_name',
-        'otpCode',
-        'otp_code',
-        'status',
-    }
-)
-
-_MAX_ID_VALUE_LEN = 200
-_MAX_ID_EXTRACT_DEPTH = 3
-
 # Patterns indicating a materialization summary found nothing useful.
 # Auto-capture should skip these to avoid polluting extracted_values.
 _NEGATIVE_SUMMARY_PATTERNS = (
@@ -161,109 +101,10 @@ def _is_negative_summary(summary: str) -> bool:
 
 
 # MCP inner tool names whose results carry high-value text content
-# (comments, descriptions) that should be auto-persisted to scratch pad
-# beyond just IDs.  This prevents the answer from being lost when the
-# full tool result is evicted during context truncation.
+# (comments) that should be auto-persisted to scratch pad.  This prevents
+# the answer from being lost when the full tool result is evicted during
+# context truncation.
 _COMMENT_TOOLS: frozenset[str] = frozenset({'list_task_comments'})
-_TASK_DETAIL_TOOLS: frozenset[str] = frozenset({'get_task'})
-
-
-def _extract_ids_from_value(
-    value: Any,
-    prefix: str = '',
-    _depth: int = 0,
-) -> dict[str, Any]:
-    """Recursively extract ID-like and context fields from a nested dict/list.
-
-    Returns a flat dict of ``dotted.key → value`` pairs.  Captures both ID
-    fields and contextual name/title fields so the agent retains enough
-    information to decide which resources to follow up on.
-    """
-    if _depth > _MAX_ID_EXTRACT_DEPTH:
-        return {}  # guard against deeply nested structures
-    ids: dict[str, Any] = {}
-    if isinstance(value, dict):
-        for k, v in value.items():
-            dotted = f'{prefix}.{k}' if prefix else k
-            if (
-                (
-                    k in _ID_FIELD_EXACT
-                    or k in _CONTEXT_FIELD_EXACT
-                    or any(k.endswith(s) for s in _ID_FIELD_SUFFIXES)
-                )
-                and isinstance(v, str | int | float | bool)
-                and v not in ('', None)
-            ):
-                ids[dotted] = v
-            # Recurse into nested dicts and lists (with depth guard)
-            if isinstance(v, (dict, list)):
-                ids.update(_extract_ids_from_value(v, dotted, _depth + 1))
-    elif isinstance(value, list):
-        for i, item in enumerate(value[:10]):  # cap to first 10 items
-            ids.update(_extract_ids_from_value(item, f'{prefix}[{i}]', _depth + 1))
-    return ids
-
-
-def _auto_store_ids(
-    tool_name: str,
-    raw_output: Any,
-    scratch_pad: Any | None,
-    round_num: int,
-) -> None:
-    """Extract ID-like fields from an MCP result and persist them.
-
-    Writes a ``_resource_ids`` scratch pad section with all discovered IDs
-    so the agent never needs to re-fetch them.  The section is append-only
-    and persists across retry attempts.
-    """
-    if scratch_pad is None:
-        return
-
-    # Parse the output into a dict
-    data = raw_output
-    if isinstance(data, str):
-        try:
-            data = json.loads(data)
-        except (json.JSONDecodeError, ValueError):
-            return
-    if isinstance(data, list):
-        # MCP list-of-content-blocks format
-        for item in data:
-            if isinstance(item, dict) and item.get('type') == 'text':
-                with contextlib.suppress(json.JSONDecodeError, ValueError):
-                    data = json.loads(item['text'])
-                break
-
-    if not isinstance(data, dict):
-        return
-
-    ids = _extract_ids_from_value(data)
-    if not ids:
-        return
-
-    # Format as compact lines and append to scratch pad
-    inner_name = (
-        mcp_client.strip_mcp_prefix(tool_name)
-        if mcp_client.is_mcp_tool(tool_name)
-        else tool_name
-    )
-    lines: list[str] = [f'[{inner_name} @ round {round_num}]']
-    for key, val in ids.items():
-        # Skip overly long values (e.g. content fields that matched)
-        val_str = str(val)
-        if len(val_str) > _MAX_ID_VALUE_LEN:
-            continue
-        lines.append(f'  {key}: {val_str}')
-
-    if len(lines) <= 1:
-        return  # only header, no useful IDs
-
-    scratch_pad.append_section('_resource_ids', '\n'.join(lines), round_num)
-    logger.info(
-        'Auto-stored %d IDs from %s into scratch pad _resource_ids',
-        len(lines) - 1,
-        tool_name,
-    )
 
 
 def _auto_extract_comment_text(
@@ -354,80 +195,6 @@ def _auto_extract_comment_text(
     logger.info(
         'Auto-extracted %d comment text(s) from %s into scratch pad',
         len(lines),
-        tool_name,
-    )
-
-
-def _auto_extract_task_description(
-    tool_name: str,
-    raw_output: Any,
-    scratch_pad: Any | None,
-    round_num: int,
-) -> None:
-    """Extract task description and linked files from get_task results.
-
-    Persists the task description and linked file names to scratch pad
-    so they survive context truncation.
-    """
-    if scratch_pad is None:
-        return
-
-    inner_name = (
-        mcp_client.strip_mcp_prefix(tool_name)
-        if mcp_client.is_mcp_tool(tool_name)
-        else tool_name
-    )
-    if inner_name not in _TASK_DETAIL_TOOLS:
-        return
-
-    data = raw_output
-    if isinstance(data, str):
-        try:
-            data = json.loads(data)
-        except (json.JSONDecodeError, ValueError):
-            return
-    if isinstance(data, list):
-        for item in data:
-            if isinstance(item, dict) and item.get('type') == 'text':
-                with contextlib.suppress(json.JSONDecodeError, ValueError):
-                    data = json.loads(item['text'])
-                break
-
-    if not isinstance(data, dict):
-        return
-
-    # Navigate into wrapper if present
-    task_data = data.get('data', data)
-    if not isinstance(task_data, dict):
-        return
-
-    parts: list[str] = []
-    name = task_data.get('name', '')
-    desc = task_data.get('description', '')
-    if name:
-        parts.append(f'Task name: {name}')
-    if desc:
-        parts.append(f'Description: {str(desc).strip()[:500]}')
-
-    # Extract linked files
-    linked = task_data.get('linkedFiles', [])
-    if linked:
-        file_lines = []
-        for f in linked[:10]:
-            if isinstance(f, dict):
-                fname = f.get('originalName') or f.get('filename') or f.get('id', '')
-                fid = f.get('id', '')
-                file_lines.append(f'  - {fname} (id: {fid})')
-        if file_lines:
-            parts.append('Linked files:\n' + '\n'.join(file_lines))
-
-    if not parts:
-        return
-
-    section_content = f'[get_task @ round {round_num}]\n' + '\n'.join(parts)
-    scratch_pad.append_section('_task_details', section_content, round_num)
-    logger.info(
-        'Auto-extracted task details from %s into scratch pad',
         tool_name,
     )
 
@@ -1016,7 +783,10 @@ def process_response_blocks(
 
                 elif sp_action == 'read_all':
                     if scratch_pad is not None:
-                        sp_text = scratch_pad.to_summary()
+                        # Use compact summary with a size cap to prevent
+                        # oversized responses that get immediately evicted
+                        # from context, creating a read_all → eviction loop.
+                        sp_text = scratch_pad.to_compact_summary(max_chars=4000)
                     elif scratch_pad is not None:
                         sp_text = scratch_pad.read()
                     else:
@@ -1073,7 +843,7 @@ def process_response_blocks(
                     )
                 elif sp_action == 'read':
                     if scratch_pad is not None:
-                        sp_text = scratch_pad.to_summary()
+                        sp_text = scratch_pad.to_compact_summary(max_chars=4000)
                     elif scratch_pad is not None:
                         sp_text = scratch_pad.read()
                     else:
@@ -1879,12 +1649,6 @@ def process_response_blocks(
                     detail=block.name,
                 )
 
-                # Auto-store IDs from non-MCP tool results (download, etc.)
-                if block.name in (ToolName.DOWNLOAD,) and not is_empty_tool_output(
-                    output
-                ):
-                    _auto_store_ids(block.name, output, scratch_pad, round_num)
-
                 # Store result in download cache
                 if block.name == ToolName.DOWNLOAD:
                     download_call_cache[_call_key] = output
@@ -2047,7 +1811,21 @@ def process_response_blocks(
                     and not is_empty_tool_output(output)
                 ):
                     _compact_preview = summarize_large_output(output_str, 1500)
-                    if _compact_preview and not _is_negative_summary(_compact_preview):
+                    # Skip auto-capture when the summary is just
+                    # head+tail truncated raw content (no meaningful
+                    # text was extracted).  Storing raw JSON/binary
+                    # in extracted_values bloats the scratch pad and
+                    # triggers the read_all → eviction death spiral.
+                    _is_raw_truncation = (
+                        '... [truncated' in _compact_preview
+                        and '[Docling text extracted]' not in _compact_preview
+                        and len(_compact_preview) > _RAW_TRUNCATION_MIN_LEN
+                    )
+                    if (
+                        _compact_preview
+                        and not _is_negative_summary(_compact_preview)
+                        and not _is_raw_truncation
+                    ):
                         scratch_pad.append_section(
                             'extracted_values',
                             f'[{block.name} @ round {round_num}]\n' + _compact_preview,
@@ -2057,6 +1835,13 @@ def process_response_blocks(
                             'Sub-threshold auto-capture from non-MCP %s (%d chars)',
                             block.name,
                             len(_compact_preview),
+                        )
+                    elif _is_raw_truncation:
+                        logger.info(
+                            'Skipped auto-capture from %s — raw truncated '
+                            'content (%d chars), no extractable text',
+                            block.name,
+                            len(output_str),
                         )
 
                 # Synthesis gate: tiny Excel files (≤5 total data rows
@@ -2185,30 +1970,6 @@ def process_response_blocks(
 # ---------------------------------------------------------------------------
 # Upload state helpers
 # ---------------------------------------------------------------------------
-
-
-def _extract_upload_state(output: Any) -> dict[str, str] | None:
-    """Extract documentId and s3Key from an agent_upload_document result.
-
-    The output can be a dict or a JSON string.  Returns ``None`` if the
-    required ``documentId`` field is not present.
-    """
-    data = output
-    if isinstance(output, str):
-        try:
-            data = json.loads(output)
-        except (json.JSONDecodeError, ValueError):
-            return None
-    if not isinstance(data, dict):
-        return None
-
-    doc_id = data.get('documentId')
-    if not doc_id:
-        return None
-    return {
-        'documentId': str(doc_id),
-        's3Key': str(data.get('s3Key') or data.get('s3_key') or ''),
-    }
 
 
 # ---------------------------------------------------------------------------
@@ -2442,12 +2203,9 @@ def process_mcp_batch(
             parent=parent_span,
         )
 
-        # Auto-store all IDs from the result so the agent never forgets them
+        # Auto-extract high-value text content from task-level tools
         if not is_empty_tool_output(output):
-            _auto_store_ids(blk.name, output, scratch_pad, round_num)
-            # Auto-extract high-value text content from task-level tools
             _auto_extract_comment_text(blk.name, output, scratch_pad, round_num)
-            _auto_extract_task_description(blk.name, output, scratch_pad, round_num)
 
         # Don't cache empty MCP results — allows retry/polling
         if not is_empty_tool_output(output):
@@ -2478,29 +2236,6 @@ def process_mcp_batch(
                 _async_create_rounds[str(_created_id)] = round_num
         state.output.last_tool_output = output
         output_str = str(output)
-
-        # Auto-persist upload state to scratch pad so it survives context
-        # truncation.  The documentId and s3Key are critical for the
-        # subsequent confirm step; losing them forces a full retry cycle.
-        if (
-            _inner_name == 'agent_upload_document'
-            and scratch_pad is not None
-            and not is_empty_tool_output(output)
-        ):
-            _upload_fields = _extract_upload_state(output)
-            if _upload_fields:
-                scratch_pad.write_section(
-                    '_upload_state',
-                    (
-                        f'documentId={_upload_fields["documentId"]} '
-                        f's3Key={_upload_fields["s3Key"]}'
-                    ),
-                    round_num,
-                )
-                logger.info(
-                    'Auto-persisted upload state to scratch pad: doc=%s',
-                    _upload_fields['documentId'],
-                )
 
         # Materialize large MCP results to workspace files.
         _mat_summary = ''

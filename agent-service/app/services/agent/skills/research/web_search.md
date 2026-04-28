@@ -1,5 +1,5 @@
 # Research / Web Search
-> **TLDR:** Search the open web for information not available through MCP retrieval tools. Use Brave Search API to find and fetch content from authoritative sources.
+> **TLDR:** Search the open web for information not available through MCP retrieval tools. Unified pipeline: identify sources → formulate queries → targeted search & fetch → cross-validate → synthesize.
 
 ## When to Activate
 - Information is not available through MCP retrieval (internal document store or external regulatory index)
@@ -11,10 +11,23 @@
 - **Pure tax law research** available through MCP external regulatory search (IRC sections, Treasury Regulations, state statutes) — use MCP retrieval first
 - **Client-specific documents** (returns, workpapers, filings) — always use MCP internal search
 - **Specific document lookups** — use MCP retrieval, not web search
+- **Highly specific dollar amounts from client filings** — use MCP internal retrieval
 
-## Tool Pipeline: Search → Fetch → Classify
+## Phase 1: Source Identification
 
-### Step 1: Formulate Domain-Aware Queries
+Before searching, determine WHERE to look:
+
+1. **Identify the jurisdiction**: Federal? Specific state(s)? Multi-state?
+2. **Identify the topic area**: Income tax, sales tax, employment tax, excise tax, property tax?
+3. **Identify the document type needed**: Statute text, regulation, guidance, form instructions, professional analysis?
+4. **Select target sources** based on the above:
+   - Statute lookup → Cornell LII, GovInfo, state code sites
+   - IRS guidance → irs.gov (notices, revenue procedures, publications)
+   - State rules → State DOR site (use `site:` filter)
+   - Professional analysis → Big 4 publications, Tax Foundation
+
+## Phase 2: Formulate Queries & Targeted Search
+
 Do NOT use generic keyword searches. Formulate targeted queries using these patterns:
 
 | Query type | Strategy | Example |
@@ -31,20 +44,36 @@ Fire 2-3 targeted searches per question, not one broad search. For example, for 
 1. `web_search(query="franchise tax rate", site_filter="tn.gov/revenue")`
 2. `web_search(query="Tennessee franchise excise tax rate 2026")`
 
-### Step 2: Fetch and Extract Content
-Use `web_fetch` to retrieve full content from the most promising search results:
-- Fetch Tier 5 sources (government, primary authority) first
-- Fetch Tier 3 sources (Big 4, law firms) for analysis and explanation
+After each search, evaluate results before fetching:
+- Does the title/description match what we need?
+- Is the domain from a known credible source?
+- Is the date recent enough?
+
+## Phase 3: Fetch, Extract & Deep Dive
+
+Use `web_fetch` to retrieve full content from the top 3-5 search results, prioritizing by credibility:
+- Fetch primary authority sources (government) first
+- Fetch professional analysis (Big 4, law firms) for interpretation
 - Use `extract_pdf_links=true` on government landing pages — the actual guidance is often in a linked PDF
 - If `web_fetch` returns thin content with PDF links, fetch the PDF link directly
 
-### Step 3: Deep Dive with Site Traversal
-Use `site_traverse` only when:
-- A landing page links to deeper content you need (e.g., state DOR overview → specific guidance)
-- You need to explore multiple related pages on a single domain
-- A single fetch returned a table of contents or index page
+**Deep dive when needed:**
+- **Thin content + PDF links** → Fetch the PDF (government sites frequently serve guidance as PDFs)
+- **Index/landing page** → Use `site_traverse` with keywords to find the substantive page
+- **Partial answer** → Reformulate and search again with more specific terms
+- **Complete answer from primary authority** → Move to Phase 4
 
-Set `content_keywords` to avoid fetching irrelevant pages. Set `url_pattern` to stay within relevant site sections.
+Use `site_traverse` only when a landing page links to deeper content, you need multiple related pages from a single domain, or a fetch returned a table of contents.
+
+## Phase 4: Cross-Validation & Synthesis
+
+Before producing output:
+
+1. Check if primary authority was found. If not, note this limitation.
+2. Check for conflicts between sources. Surface any disagreements.
+3. Check recency — are the sources current? Note if rules may have changed.
+4. Synthesize following the `research/web_synthesis` skill guidance.
+5. Record all findings in scratch pad `extracted_values` with source URLs.
 
 ## Source Credibility (ranked highest to lowest)
 - **Primary authority**: IRS, Treasury, Tax Court, Congress.gov, GovInfo, Cornell LII — controlling when available
@@ -62,8 +91,12 @@ Government sites (IRS, state DORs) frequently serve guidance as PDFs behind HTML
 3. Common patterns: "Publication", "Bulletin", "Guidance", "Full Text", "Download" link text
 
 ## Guardrails
+- Always complete the full pipeline: identify sources → search → fetch → validate → synthesize
+- Never skip Phase 4 (cross-validation) — always check for conflicts and recency
+- If web search yields nothing useful after 3 searches, stop and report the gap
 - Never present web search results as internal document findings
 - Always attribute web-sourced information to its source
+- Do not mix web-sourced regulatory information with internal client data without clear labeling
 - If web search returns no authoritative results, say so — do not generate from weak sources
 - Record all web findings in scratch pad `extracted_values` with source URLs
 - Log open questions when web search is inconclusive

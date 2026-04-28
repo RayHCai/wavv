@@ -131,9 +131,9 @@ def evaluate_soft_metrics(
         max_chars=TruncationLimit.OUTPUT_JSON_LARGE,
     )
     # Use a generous limit for the evaluator so it sees the full
-    # scratch pad including auto-captured sections (_task_comments,
-    # _resource_ids) that may contain data the agent retrieved but
-    # failed to synthesize into the output.
+    # scratch pad including auto-captured sections (_task_comments)
+    # that may contain data the agent retrieved but failed to
+    # synthesize into the output.
     _eval_sp_limit = max(TruncationLimit.SCRATCH_PAD_COMPACT, 6000)
     scratch_pad_text = scratch_pad.to_compact_summary(
         max_chars=_eval_sp_limit,
@@ -167,8 +167,8 @@ def evaluate_soft_metrics(
         'the task that the agent failed to synthesize into the output, '
         'classify as bad_execution (the agent had the data but did not '
         'use it). Do NOT classify as bad_execution based solely on '
-        '_task_comments or _resource_ids — those are auto-captured metadata '
-        'and do not prove the agent successfully extracted usable data.'
+        '_task_comments — that is auto-captured metadata '
+        'and does not prove the agent successfully extracted usable data.'
     )
 
     # Use Haiku for simple evaluations, Sonnet for complex ones

@@ -72,15 +72,16 @@ _REVISE_SYSTEM = system_with_cache(
     'The output MUST be a JSON object with these exact top-level fields:\n'
     '- "output_text" (string): the main answer text with inline [N] citations\n'
     '- "output_docs" (string array): document IDs referenced\n'
-    '- "citations" (string array): source/chunk IDs for [N] markers\n'
     '- "uncertainty_items" (array): unresolved gaps, empty if none\n\n'
+    'Do NOT include a "citations" field — the harness populates it '
+    'automatically from the citation registry by matching [N] markers.\n\n'
     'CRITICAL: The main answer field MUST be named "output_text". Do NOT use '
     '"content", "text", "answer", or any other field name.\n\n'
     'Word budget guidance (same caps as executor):\n'
     '- Lookup answers: ~300 words\n'
     '- Analytical answers: ~2000 words\n'
     '- Document drafts: follow skill structure, no word cap\n'
-    'Uncertainty markers ([DRAFT - REQUIRES REVIEW]) do not count against '
+    'Uncertainty markers ([DRAFT — REQUIRES REVIEW]) do not count against '
     'word budgets. Do not trim gap disclosures to meet length targets.'
 )
 

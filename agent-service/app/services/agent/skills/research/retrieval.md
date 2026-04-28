@@ -14,14 +14,22 @@ The endpoint does NOT return:
 - Structured data (tables and numbers may be garbled by OCR or chunking boundaries)
 - Verified values (chunk text is approximate — never treat extracted numbers as authoritative)
 
-## When to Use
+## Decision: Direct Access vs RAG Discovery
+
+| Situation | Method | Why |
+|-----------|--------|-----|
+| Document IDs provided in input context | **Direct access** — download and parse | Faster, cheaper, full file content |
+| Need to find documents you don't have IDs for | **RAG discovery** — search the document store | Only option for unknown documents |
+| RAG already identified a document by name/ID | **Pivot to direct access** | RAG returns truncated chunks, not full files |
+
+**NEVER use RAG to look up a document whose ID you already have.** This is the #1 retrieval budget waste pattern.
+
+## When to Use RAG
 
 - You need to **discover** documents whose IDs are NOT already in the input context
 - You need to find which document contains a specific value, schedule, or provision
 - You need to look up IRC sections, Treasury Regulations, or state statutes via external search
 - Context documents are insufficient and you need to locate additional sources
-
-**Do NOT use this endpoint to read a document whose ID you already have.** That's a direct-access operation (download → parse). See `research/extraction` for the routing decision.
 
 ## Query Formulation
 
@@ -62,9 +70,14 @@ Do not burn multiple rounds polling the same call.
 
 ## Retry Strategy
 
-Each retry MUST vary at least one search axis (entity name form, document type, jurisdiction, time range, specificity level) — synonym swaps do not count.
+Every query MUST be meaningfully different — vary at least one search axis (entity name form, document type, jurisdiction, time range, specificity level). Synonym swaps do not count as a new query.
 
-**Max 5 total attempts per data point.** Choose the most promising axis to vary at each step based on what prior results revealed — there is no required order. Start targeted and broaden progressively when narrow queries fail.
+**Max attempts scale with task complexity:**
+- `easy` → 1–2 attempts
+- `medium` → 3 attempts
+- `hard` / `complex` → 5 attempts
+
+Choose the most promising axis to vary at each step based on what prior results revealed — there is no required order. Start targeted and broaden progressively when narrow queries fail.
 
 **Stop early when:**
 - You found the information you need
@@ -73,6 +86,12 @@ Each retry MUST vary at least one search axis (entity name form, document type, 
 - Further query variations are unlikely to surface new results
 
 Record any unresolved gaps in `open_questions` and move on.
+
+## Domain-Specific Retrieval
+
+For specialized document types, load the relevant domain skill:
+- **Tax documents** → `tax/document_retrieval` (naming conventions, fallback ladder)
+- **Statutory/regulatory** → use the external regulatory search tool (citation verification)
 
 ## Guardrails
 
