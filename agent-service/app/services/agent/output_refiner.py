@@ -85,6 +85,8 @@ _REVISE_SYSTEM = system_with_cache(
     'word budgets. Do not trim gap disclosures to meet length targets.'
 )
 
+_ISSUE_TYPES = ['data_gap', 'citation_format', 'arithmetic', 'completeness', 'style']
+
 _CRITIQUE_TOOL = {
     'name': 'submit_critique',
     'description': 'Submit critique of the agent output.',
@@ -98,7 +100,25 @@ _CRITIQUE_TOOL = {
             },
             'issues': {
                 'type': 'array',
-                'items': {'type': 'string'},
+                'items': {
+                    'type': 'object',
+                    'required': ['text', 'issue_type'],
+                    'properties': {
+                        'text': {
+                            'type': 'string',
+                            'description': 'Description of the issue.',
+                        },
+                        'issue_type': {
+                            'type': 'string',
+                            'enum': _ISSUE_TYPES,
+                            'description': (
+                                'Category: data_gap (missing data that '
+                                'requires retrieval), citation_format, '
+                                'arithmetic, completeness, style.'
+                            ),
+                        },
+                    },
+                },
                 'description': 'Specific issues where the output falls short.',
             },
             'revision_instructions': {
@@ -111,7 +131,7 @@ _CRITIQUE_TOOL = {
 }
 
 
-def critique_and_revise(  # noqa: PLR0911
+def critique_and_revise(  # noqa: PLR0911, PLR0915
     output: dict[str, Any],
     task: TaskRequest,
     plan: PlanOutput,
@@ -163,8 +183,16 @@ def critique_and_revise(  # noqa: PLR0911
             return output
 
         needs_revision = critique.get('needs_revision', False)
-        issues = critique.get('issues', [])
+        raw_issues = critique.get('issues', [])
         revision_instructions = critique.get('revision_instructions', '')
+
+        # Normalize issues: support both string[] and {text, issue_type}[]
+        issues: list[str] = []
+        for item in raw_issues:
+            if isinstance(item, str):
+                issues.append(item)
+            elif isinstance(item, dict):
+                issues.append(item.get('text', str(item)))
 
         if not needs_revision or not issues:
             logger.info('Critique: output satisfactory, no revision needed')
@@ -245,6 +273,91 @@ def critique_and_revise(  # noqa: PLR0911
             'Revision step failed — returning original output', exc_info=True
         )
         return output
+
+
+def critique_only(
+    output: dict[str, Any],
+    task: TaskRequest,
+    plan: PlanOutput,
+    scratch_pad: StructuredScratchPad | None,
+    call_budget: CallBudget | None,
+    tracer: Any | None = None,
+) -> tuple[bool, list[str], str | None]:
+    """Run Haiku critique WITHOUT revision. Returns issue analysis.
+
+    Returns ``(needs_revision, issues_text_list, dominant_issue_type)``.
+    ``dominant_issue_type`` is the most common issue_type among issues,
+    or None if no issues or critique failed.
+    """
+    if not has_budget(call_budget, 2):
+        return (False, [], None)
+
+    if _output_looks_clean(output, plan, scratch_pad):
+        return (False, [], None)
+
+    task_desc = task.task_description[: TruncationLimit.TASK_DESC_CRITIQUE]
+    task_summary = plan.eval_criteria.task_summary
+    output_text = truncate_text(
+        json.dumps(output, indent=2, default=str),
+        max_chars=TruncationLimit.OUTPUT_JSON_MEDIUM,
+    )
+
+    critique_prompt = (
+        f'## Task\n{task_desc}\n\n'
+        f'## Success Criteria\n{task_summary}\n\n'
+        f'## Agent Output\n```json\n{output_text}\n```'
+    )
+
+    try:
+        critique = llm_tool_call(
+            model=_CRITIQUE_MODEL,
+            max_tokens=1024,
+            messages=[{'role': 'user', 'content': critique_prompt}],
+            system=_CRITIQUE_SYSTEM,
+            tool_schema=_CRITIQUE_TOOL,
+            tool_name='submit_critique',
+            call_budget=call_budget,
+            tracer=tracer,
+            trace_name='critique_only',
+        )
+
+        if critique is None:
+            return (False, [], None)
+
+        needs_revision = critique.get('needs_revision', False)
+        raw_issues = critique.get('issues', [])
+
+        if not needs_revision or not raw_issues:
+            return (False, [], None)
+
+        # Parse issues and count types
+        issues_text: list[str] = []
+        type_counts: dict[str, int] = {}
+        for item in raw_issues:
+            if isinstance(item, str):
+                issues_text.append(item)
+            elif isinstance(item, dict):
+                issues_text.append(item.get('text', str(item)))
+                it = item.get('issue_type', 'completeness')
+                type_counts[it] = type_counts.get(it, 0) + 1
+
+        dominant = (
+            max(type_counts, key=type_counts.get)  # type: ignore[arg-type]
+            if type_counts
+            else None
+        )
+
+        logger.info(
+            'Critique-only: %d issues, dominant_type=%s',
+            len(issues_text),
+            dominant,
+        )
+
+    except Exception:
+        logger.warning('Critique-only failed — returning clean', exc_info=True)
+        return (False, [], None)
+    else:
+        return (True, issues_text, dominant)
 
 
 def _output_looks_clean(

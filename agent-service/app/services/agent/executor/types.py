@@ -16,6 +16,7 @@ from app.schemas.types import (
     UnresolvedGap,
 )
 from app.services.agent.executor.citation_registry import CitationRegistry
+from app.services.agent.executor.information_needs import InformationNeedsRegistry
 from app.services.agent.observability import AgentTracer
 
 
@@ -180,6 +181,9 @@ class ExecutionState:
     cache: CacheState = field(default_factory=CacheState)
     circuit_breaker: CircuitBreakerState = field(default_factory=CircuitBreakerState)
     async_state: AsyncState = field(default_factory=AsyncState)
+    information_needs: InformationNeedsRegistry = field(
+        default_factory=InformationNeedsRegistry
+    )
 
     # Context degradation: set to True after conversation truncation.
     # Used to gate destructive scratch pad writes (write_section /

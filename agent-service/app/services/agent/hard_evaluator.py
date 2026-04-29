@@ -30,6 +30,7 @@ def evaluate_hard_metrics(
         'restatement_ratio': _check_restatement_ratio,
         'filler_density': _check_filler_density,
         'enclosure_consistency': _check_enclosure_consistency,
+        'information_needs_check': _check_information_needs,
     }
 
     results: list[HardMetricResult] = []
@@ -452,3 +453,57 @@ def _check_enclosure_consistency(
         passed=True,
         detail=f'{len(references)} enclosure reference(s), {len(output_docs)} doc(s) listed',
     )
+
+
+def _check_information_needs(
+    _output: dict[str, Any], metric: HardMetric
+) -> HardMetricResult:
+    """Verify that all declared information needs were attempted.
+
+    The ``InformationNeedsRegistry`` is injected via
+    ``metric.check_params['_information_needs_registry']`` by lifecycle.py.
+    If any need has status ``not_attempted``, the check fails.
+    """
+    registry = metric.check_params.get('_information_needs_registry')
+    if registry is None:
+        return HardMetricResult(
+            metric_id=metric.metric_id,
+            passed=True,
+            detail='No information needs registry available — skipped',
+        )
+
+    try:
+        not_attempted = registry.get_not_attempted()
+        if not_attempted:
+            descriptions = [n.description for n in not_attempted[:5]]
+            return HardMetricResult(
+                metric_id=metric.metric_id,
+                passed=False,
+                detail=(
+                    f'{len(not_attempted)} information need(s) were never '
+                    f'attempted: {"; ".join(descriptions)}'
+                ),
+            )
+
+        all_needs = registry.list_all()
+        resolved = [n for n in all_needs if n.status == 'resolved']
+        searched_not_found = [n for n in all_needs if n.status == 'searched_not_found']
+        return HardMetricResult(
+            metric_id=metric.metric_id,
+            passed=True,
+            detail=(
+                f'{len(resolved)} need(s) resolved, '
+                f'{len(searched_not_found)} searched but not found, '
+                f'{len(all_needs)} total'
+            ),
+        )
+    except Exception:
+        logger.warning(
+            'Information needs check raised exception — treating as pass',
+            exc_info=True,
+        )
+        return HardMetricResult(
+            metric_id=metric.metric_id,
+            passed=True,
+            detail='Check raised exception — treated as pass',
+        )

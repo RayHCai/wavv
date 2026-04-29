@@ -336,6 +336,10 @@ class ExecutionBudgetAllocation(BaseModel):
     expensive_call_budget: int = Field(
         description='Budget for expensive synthesis/reasoning LLM calls'
     )
+    min_retrieve_calls: int = Field(
+        default=0,
+        description='Minimum retrieval calls before output is accepted (set by planner)',
+    )
 
 
 class HardMetric(BaseModel):
@@ -350,6 +354,7 @@ class HardMetric(BaseModel):
         'restatement_ratio',
         'filler_density',
         'enclosure_consistency',
+        'information_needs_check',
     ]
     description: str
     check_params: dict[str, Any] = Field(default_factory=dict)
@@ -438,6 +443,14 @@ class PlanOutput(BaseModel):
     amendments: list[PlanAmendment] = Field(
         default_factory=list,
         description='Incremental plan amendments recorded during execution',
+    )
+    initial_information_needs: list[str] = Field(
+        default_factory=list,
+        description=(
+            'Key pieces of information the agent must find. Each entry '
+            'becomes a tracked need that must be resolved or explicitly '
+            'marked as searched_not_found before output submission.'
+        ),
     )
     unsolvable: bool = False
     unsolvable_reason: str = ''

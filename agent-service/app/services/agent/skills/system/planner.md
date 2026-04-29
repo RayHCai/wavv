@@ -128,6 +128,7 @@ Define how the output should be evaluated:
 - `restatement_ratio` — check output adds information beyond the task description. `check_params.max_ratio` (default 0.4)
 - `filler_density` — count generic filler phrases per 100 words. `check_params.max_density_per_100` (default 3.0)
 - `enclosure_consistency` — verify referenced enclosures/attachments exist in output_docs
+- `information_needs_check` — automatically injected; fails if any declared information need was never attempted. Do NOT add this manually.
 
 Note: `output_text` presence is checked automatically — do NOT add `form_completeness` metrics.
 
@@ -137,6 +138,20 @@ Note: `output_text` presence is checked automatically — do NOT add `form_compl
 - `severity: "advisory"` — should pass but lower weight
 - `breakable_with_reasoning: true` — can be bypassed if agent provides sound justification
 - **Source traceability** — use a soft metric to verify that key values in the output can be traced to the scratch pad's `extracted_values` or source documents. The LLM evaluator checks this holistically rather than via regex pattern matching.
+
+**Distinguishing input facts from response obligations:**
+
+Eval criteria fall into two categories:
+- **Input facts**: Data that exists in source documents (names, dates, amounts, identifiers). These verify the agent *found* the right data.
+- **Response obligations**: What the output MUST provide beyond repeating facts — explanations, breakdowns, calculations, recommendations, comparisons. These verify the agent *did the work*.
+
+Every eval must include at least one **response obligation** criterion. A task that only checks whether facts were found will pass scaffolding outputs (outputs that restate the question with data sprinkled in). Response obligations force the agent to demonstrate synthesis.
+
+Examples:
+- Input fact: "Output includes the total federal tax liability amount"
+- Response obligation: "Output explains how the liability was calculated with line-item breakdown"
+- Input fact: "Output names the relevant IRC section"
+- Response obligation: "Output analyzes how the IRC section applies to the client's situation"
 
 **Easy retrieval tasks:** If `task_type` is `retrieval` AND `complexity` is `easy`,
 define one `required` soft metric for source traceability (verify output values trace
@@ -183,6 +198,32 @@ Set `checkpoint_interval` to enable mid-execution quality checkpoints (lightweig
 - `complex`: 8
 
 Checkpoints inject course-correction suggestions when the agent drifts off track.
+
+## Information Needs
+
+Declare the key pieces of information the agent must find in `initial_information_needs`. Each entry becomes a tracked obligation — the agent must attempt to find every declared need before submitting output. The submit_output gate rejects output if any need has status "not_attempted".
+
+Guidelines by complexity:
+- `easy`: 1 need (the single fact being looked up)
+- `medium`: 2-3 needs (the key facts to cross-reference or extract)
+- `hard`: 3-5 needs (the data sources, calculations, and verification points)
+- `complex`: 3-5 needs (the major work streams or evidence categories)
+
+Write each need as a concise description of what must be found, not how to find it. Example:
+- "Total federal tax liability for 2024" (not "search retrieve_internal for tax liability")
+- "Supporting workpaper for the Schedule M-3 adjustment" (not "download and read the workpaper")
+
+The agent can add additional needs dynamically during execution as new questions arise from retrieved documents.
+
+## Budget — Minimum Retrieval Floor
+
+Set `min_retrieve_calls` based on complexity to prevent premature output without evidence gathering:
+- `easy`: 0 (single-fact lookup may not need retrieval)
+- `medium`: 1 (at least one supporting document search)
+- `hard`: 2 (multiple source verification)
+- `complex`: 3 (thorough evidence gathering required)
+
+The agent can override the floor with a justification if retrieval is genuinely unnecessary.
 
 ## Re-planning
 

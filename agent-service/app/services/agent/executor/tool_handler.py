@@ -37,6 +37,7 @@ from .constants import (
     _DOWNLOAD_URL_TOOL_PATTERNS,
     _EVIDENCE_TOOL_NAME,
     _HUMAN_INPUT_TOOL_NAME,
+    _INFORMATION_NEEDS_TOOL_NAME,
     _INSPECT_RETRIEVALS_TOOL_NAME,
     _KEYWORD_DUMP_MIN_WORDS,
     _LOOKUP_SKILL_TOOL_NAME,
@@ -478,6 +479,194 @@ def _summarize_chunk_content(
     return snippet
 
 
+# ---------------------------------------------------------------------------
+# Query expansion for retrieval (Item 8)
+# ---------------------------------------------------------------------------
+
+_QUERY_EXPANSION_MODEL = _MATERIALIZATION_MODEL  # Haiku
+
+
+def _expand_retrieval_query(
+    query: str,
+    task_description: str,
+    call_budget: Any | None,
+    tracer: Any | None,
+    parent_span: Any | None = None,
+) -> list[str]:
+    """Generate 2 alternative query variants for retrieval expansion.
+
+    Returns ``[original, variant1, variant2]`` or ``[original]`` on failure
+    or when budget is insufficient.  Non-fatal — always returns at least the
+    original query.
+    """
+    if not query or not query.strip():
+        return [query]
+    if not has_budget(call_budget, 5):
+        return [query]
+
+    from app.services.agent.llm_utils import llm_tool_call, system_with_cache
+
+    _expansion_system = system_with_cache(
+        'You generate search query variants for a document retrieval system. '
+        'Given an original query and the task context, produce 2 alternative '
+        'queries that target the same information using different wording, '
+        'synonyms, or angles. Each variant should be meaningfully different — '
+        'not just reordered words. Keep queries concise (under 30 words).'
+    )
+    _expansion_tool = {
+        'name': 'submit_variants',
+        'description': 'Submit query variants.',
+        'input_schema': {
+            'type': 'object',
+            'required': ['variant1', 'variant2'],
+            'properties': {
+                'variant1': {
+                    'type': 'string',
+                    'description': 'First alternative query variant.',
+                },
+                'variant2': {
+                    'type': 'string',
+                    'description': 'Second alternative query variant.',
+                },
+            },
+        },
+    }
+
+    prompt = (
+        f'Task: {task_description[:500]}\n\n'
+        f'Original retrieval query: "{query}"\n\n'
+        'Generate 2 alternative queries that would find the same '
+        'information using different search terms or phrasing.'
+    )
+
+    try:
+        result = llm_tool_call(
+            model=_QUERY_EXPANSION_MODEL,
+            max_tokens=256,
+            messages=[{'role': 'user', 'content': prompt}],
+            system=_expansion_system,
+            tool_schema=_expansion_tool,
+            tool_name='submit_variants',
+            call_budget=call_budget,
+            tracer=tracer,
+            trace_name='query_expansion',
+            parent_span=parent_span,
+        )
+        if result is None:
+            return [query]
+
+        variants = [query]
+        for key in ('variant1', 'variant2'):
+            v = result.get(key, '').strip()
+            if v and v.lower() != query.lower():
+                variants.append(v)
+
+        logger.info(
+            'Query expansion: %d variants for %r',
+            len(variants) - 1,
+            query[:80],
+        )
+
+    except Exception:
+        logger.debug('Query expansion failed — using original', exc_info=True)
+        return [query]
+    else:
+        return variants
+
+
+def _merge_retrieval_results(results: list[Any]) -> Any:
+    """Merge multiple retrieval results, deduplicating by chunk_id.
+
+    Returns a single merged result dict or the first result on failure.
+    """
+    if len(results) <= 1:
+        return results[0] if results else None
+
+    all_chunks: list[dict] = []
+    seen_ids: set[str] = set()
+    base_result: dict | None = None
+
+    for raw in results:
+        parsed = _parse_retrieval_json(raw)
+        if not parsed:
+            continue
+        if base_result is None:
+            base_result = parsed
+
+        chunks = parsed.get('chunks', parsed.get('items', []))
+        if not isinstance(chunks, list):
+            continue
+        for chunk in chunks:
+            cid = chunk.get('chunk_id', chunk.get('id', ''))
+            if cid and cid in seen_ids:
+                continue
+            if cid:
+                seen_ids.add(cid)
+            all_chunks.append(chunk)
+
+    if base_result is None:
+        return results[0]
+
+    # Sort by score descending
+    all_chunks.sort(
+        key=lambda c: float(c.get('score', c.get('relevance_score', 0))),
+        reverse=True,
+    )
+
+    # Return merged result
+    if 'chunks' in base_result:
+        base_result['chunks'] = all_chunks
+    elif 'items' in base_result:
+        base_result['items'] = all_chunks
+
+    return json.dumps(base_result)
+
+
+# ---------------------------------------------------------------------------
+# Document relationship awareness (Item 9)
+# ---------------------------------------------------------------------------
+
+_MIN_REF_LENGTH = 3
+
+_DOC_REFERENCE_PATTERNS = _re_mod.compile(
+    r'(?i)(?:'
+    r'(?:see|per|refer\s+to|as\s+(?:shown|reported|detailed)\s+(?:in|on))'
+    r'\s+)?'
+    r'(?:'
+    r'(?:Schedule|Form|Exhibit|Appendix|Attachment|Enclosure|Workpaper|WP)'
+    r'[\s\-#]*[A-Z0-9][\w\-\.]*'
+    r'|'
+    r'(?:Form)\s+\d{3,4}(?:-[A-Z]+)?'
+    r'|'
+    r'(?:IRC|I\.R\.C\.|Section|§)\s*\d+'
+    r')',
+    _re_mod.IGNORECASE,
+)
+
+
+def _extract_document_references(content: str) -> list[str]:
+    """Extract references to other documents from content.
+
+    Looks for patterns like "See Schedule X", "Form 1120", "per workpaper
+    WP-123", "IRC Section 382", etc.  Returns deduplicated list of reference
+    strings.  Purely heuristic — false positives are acceptable since the
+    advisory is non-blocking.
+    """
+    if not content:
+        return []
+    matches = _DOC_REFERENCE_PATTERNS.findall(content[:10_000])
+    # Deduplicate and clean
+    seen: set[str] = set()
+    result: list[str] = []
+    for m in matches:
+        cleaned = m.strip().rstrip('.,;:')
+        key = cleaned.lower()
+        if key not in seen and len(cleaned) > _MIN_REF_LENGTH:
+            seen.add(key)
+            result.append(cleaned)
+    return result[:10]  # cap at 10 references
+
+
 def _materialize_retrieval_digest(
     raw_output: Any,
     output_str: str,
@@ -828,6 +1017,92 @@ def process_response_blocks(
                 try:
                     _validated = _AgentOutput.model_validate(block.input)
 
+                    # Information needs gate: reject if any need is
+                    # not_attempted (the agent never searched for it).
+                    if state.information_needs.has_not_attempted():
+                        _na_needs = state.information_needs.get_not_attempted()
+                        _na_msg = (
+                            'VALIDATION_ERROR: You have information needs '
+                            'that were never attempted:\n'
+                            + '\n'.join(
+                                f'  - {n.id}: {n.description}' for n in _na_needs[:5]
+                            )
+                            + '\n\nYou must at least try to find each '
+                            'declared need before submitting output. Use '
+                            'information_needs(action="mark_not_found", '
+                            'need_id=..., sources_checked=[...]) if a need '
+                            'is genuinely unfindable after searching.'
+                        )
+                        tool_results.append(
+                            {
+                                'type': 'tool_result',
+                                'tool_use_id': block.id,
+                                'content': _na_msg,
+                                'is_error': True,
+                            }
+                        )
+                        tool_calls_summary.append(
+                            {
+                                'tool': block.name,
+                                'result': 'VALIDATION_ERROR (unattempted info needs)',
+                            }
+                        )
+                        logger.info(
+                            'submit_output rejected: %d unattempted '
+                            'information need(s)',
+                            len(_na_needs),
+                        )
+                        continue
+
+                    # Minimum retrieval floor: reject if the agent
+                    # hasn't performed enough retrieval calls.
+                    _min_ret = plan.budget.min_retrieve_calls if plan.budget else 0
+                    if _min_ret > 0 and state.calls.total_retrieval_calls < _min_ret:
+                        _skip_just = (block.input or {}).get(
+                            'skip_retrieval_justification'
+                        )
+                        if _skip_just:
+                            logger.info(
+                                'Retrieval floor bypassed (%d/%d) '
+                                'with justification: %s',
+                                state.calls.total_retrieval_calls,
+                                _min_ret,
+                                str(_skip_just)[:200],
+                            )
+                        else:
+                            _floor_msg = (
+                                'VALIDATION_ERROR: You have only made '
+                                f'{state.calls.total_retrieval_calls} '
+                                f'retrieval call(s) but the plan requires '
+                                f'at least {_min_ret}. Search for '
+                                'supporting documents before submitting '
+                                'output. If retrieval is genuinely '
+                                'unnecessary, resubmit with '
+                                'skip_retrieval_justification explaining '
+                                'why.'
+                            )
+                            tool_results.append(
+                                {
+                                    'type': 'tool_result',
+                                    'tool_use_id': block.id,
+                                    'content': _floor_msg,
+                                    'is_error': True,
+                                }
+                            )
+                            tool_calls_summary.append(
+                                {
+                                    'tool': block.name,
+                                    'result': 'VALIDATION_ERROR (retrieval floor)',
+                                }
+                            )
+                            logger.info(
+                                'submit_output rejected: retrieval floor '
+                                'not met (%d/%d)',
+                                state.calls.total_retrieval_calls,
+                                _min_ret,
+                            )
+                            continue
+
                     # Reject output with leaked chunk metadata.
                     _has_metadata_leak = bool(
                         _re.search(
@@ -945,6 +1220,68 @@ def process_response_blocks(
                             'result': 'VALIDATION_ERROR',
                         }
                     )
+                continue
+
+            # --- Information needs tool (handled locally) ---
+            if block.name == _INFORMATION_NEEDS_TOOL_NAME:
+                _in_action = block.input.get('action', '')
+                _in_registry = state.information_needs
+
+                if _in_action == 'add':
+                    _in_desc = block.input.get('description', '')
+                    if not _in_desc:
+                        result_text = 'Error: "description" is required for add.'
+                    else:
+                        _nid = _in_registry.add(
+                            _in_desc, declared_by='agent', round_num=round_num
+                        )
+                        result_text = f'Need added: {_nid} — "{_in_desc}"'
+
+                elif _in_action == 'resolve':
+                    _in_nid = block.input.get('need_id', '')
+                    _in_res = block.input.get('resolution', '')
+                    if not _in_nid or not _in_res:
+                        result_text = 'Error: "need_id" and "resolution" are required for resolve.'
+                    elif _in_registry.resolve(_in_nid, _in_res, round_num):
+                        result_text = f'Need {_in_nid} resolved.'
+                    else:
+                        result_text = f'Error: need_id "{_in_nid}" not found.'
+
+                elif _in_action == 'mark_not_found':
+                    _in_nid = block.input.get('need_id', '')
+                    _in_src = block.input.get('sources_checked', [])
+                    if not _in_nid:
+                        result_text = 'Error: "need_id" is required for mark_not_found.'
+                    elif _in_registry.mark_not_found(_in_nid, _in_src, round_num):
+                        result_text = f'Need {_in_nid} marked as searched_not_found.'
+                    else:
+                        result_text = f'Error: need_id "{_in_nid}" not found.'
+
+                elif _in_action == 'mark_searching':
+                    _in_nid = block.input.get('need_id', '')
+                    if not _in_nid:
+                        result_text = 'Error: "need_id" is required for mark_searching.'
+                    elif _in_registry.mark_searching(_in_nid):
+                        result_text = f'Need {_in_nid} marked as searching.'
+                    else:
+                        result_text = f'Error: need_id "{_in_nid}" not found.'
+
+                elif _in_action == 'list':
+                    result_text = _in_registry.to_summary()
+
+                else:
+                    result_text = f'Unknown action: {_in_action}'
+
+                tool_results.append(
+                    {
+                        'type': 'tool_result',
+                        'tool_use_id': block.id,
+                        'content': result_text,
+                    }
+                )
+                tool_calls_summary.append(
+                    {'tool': block.name, 'result': f'{_in_action} OK'}
+                )
                 continue
 
             # --- Scratch pad tool (handled locally) ---
@@ -2204,11 +2541,32 @@ def process_response_blocks(
                         len(_mat_summary),
                     )
 
+                # Document relationship advisory: extract references to
+                # other documents and suggest retrieval if relevant.
+                _doc_refs = _extract_document_references(
+                    result_content
+                    if isinstance(result_content, str)
+                    else str(result_content)
+                )
+                _doc_ref_advisory = ''
+                if _doc_refs:
+                    _doc_ref_advisory = (
+                        '\n\n--- REFERENCED DOCUMENTS ---\n'
+                        'This document references the following:\n'
+                        + '\n'.join(f'  - {r}' for r in _doc_refs)
+                        + '\nConsider retrieving these if they are '
+                        'relevant to your information needs.'
+                    )
+
                 tool_results.append(
                     {
                         'type': 'tool_result',
                         'tool_use_id': block.id,
-                        'content': result_content,
+                        'content': (
+                            (result_content + _doc_ref_advisory)
+                            if isinstance(result_content, str)
+                            else str(result_content) + _doc_ref_advisory
+                        ),
                     }
                 )
                 tool_calls_summary.append(
@@ -2398,12 +2756,75 @@ def process_mcp_batch(
     batch_keys = {blk.id: ck for blk, ck in pending_mcp}
     batch_blocks = {blk.id: blk for blk, _ in pending_mcp}
 
+    # --- Query expansion for retrieval calls --------------------------------
+    # For each retrieval call, generate variant queries and add them to
+    # the batch.  After dispatch, merge variant results back into the
+    # original block's response.
+    _variant_map: dict[str, str] = {}  # variant_id → original_block_id
+    if has_budget(call_budget, 5):
+        _expanded_calls: list[tuple[str, dict, str]] = []
+        for name, inputs, bid in batch_calls:
+            _inner = mcp_client.strip_mcp_prefix(name)
+            if _inner in _RETRIEVAL_TOOL_NAMES:
+                _orig_query = inputs.get('query', '')
+                variants = _expand_retrieval_query(
+                    _orig_query,
+                    task.task_description[:500],
+                    call_budget,
+                    tracer,
+                    parent_span,
+                )
+                # First variant is the original query — keep as-is
+                _expanded_calls.append((name, inputs, bid))
+                # Additional variants get synthetic IDs
+                for i, vq in enumerate(variants[1:], 1):
+                    _v_id = f'{bid}__variant_{i}'
+                    _v_inputs = {**inputs, 'query': vq}
+                    _expanded_calls.append((name, _v_inputs, _v_id))
+                    _variant_map[_v_id] = bid
+                    batch_keys[_v_id] = batch_keys[bid]
+                    batch_blocks[_v_id] = batch_blocks[bid]
+            else:
+                _expanded_calls.append((name, inputs, bid))
+        batch_calls = _expanded_calls
+
     batch_results = dispatch_mcp_batch_sync(
         batch_calls,
         task=task,
         mcp_tools=mcp_tools,
         download_manifest=download_manifest,
     )
+
+    # Merge variant results back into original blocks
+    _variant_results: dict[str, list[Any]] = {}  # original_id → [raw_outputs]
+    _main_results: list[tuple[str, Any, Any]] = []
+    for block_id, raw_output, err in batch_results:
+        if block_id in _variant_map:
+            orig_id = _variant_map[block_id]
+            if err is None and raw_output is not None:
+                _variant_results.setdefault(orig_id, []).append(raw_output)
+        else:
+            _main_results.append((block_id, raw_output, err))
+
+    # For each main retrieval result with variants, merge
+    _merged_results: list[tuple[str, Any, Any]] = []
+    for block_id, raw_output, err in _main_results:
+        if block_id in _variant_results and err is None:
+            _all_outputs = [raw_output] + _variant_results[block_id]
+            try:
+                merged = _merge_retrieval_results(_all_outputs)
+                _merged_results.append((block_id, merged, None))
+                logger.info(
+                    'Merged %d retrieval variant results for block %s',
+                    len(_all_outputs),
+                    block_id,
+                )
+            except Exception:
+                logger.debug('Retrieval merge failed — using original', exc_info=True)
+                _merged_results.append((block_id, raw_output, err))
+        else:
+            _merged_results.append((block_id, raw_output, err))
+    batch_results = _merged_results
 
     for block_id, raw_output, err in batch_results:
         blk = batch_blocks[block_id]
@@ -2588,6 +3009,27 @@ def process_mcp_batch(
                     f'types=[{_sl_types_str}]'
                 )
                 scratch_pad.append_section('search_log', _sl_entry, round_num)
+
+            # Post-retrieval reflection: nudge the agent to evaluate what
+            # it just retrieved against its declared information needs.
+            if state.information_needs.list_all():
+                _refl_summary = state.information_needs.to_summary()
+                _reflection_prompt = (
+                    '\n\n--- POST-RETRIEVAL REFLECTION ---\n'
+                    'Review what you just retrieved against your information needs:\n'
+                    f'{_refl_summary}\n\n'
+                    '1. Does this retrieval satisfy any need? → '
+                    'information_needs(action="resolve", need_id=..., resolution=...)\n'
+                    '2. Does it raise NEW needs? → '
+                    'information_needs(action="add", description=...)\n'
+                    '3. Write any key values to scratch_pad immediately.\n'
+                    '--- END REFLECTION ---'
+                )
+                output = (
+                    (output + _reflection_prompt)
+                    if isinstance(output, str)
+                    else str(output) + _reflection_prompt
+                )
 
         else:
             # Non-retrieval MCP tools: detect linked documents and register
@@ -2824,6 +3266,10 @@ def finalize_output(
     # Attach citation registry for downstream integrity checks.
     if isinstance(final_output, dict):
         final_output['_citation_registry'] = _citation_registry
+
+    # Attach information needs registry for evaluation gate.
+    if isinstance(final_output, dict):
+        final_output['_information_needs_registry'] = state.information_needs
 
     # ---- Attach pending uploads for lifecycle post-eval processing ----------
     if _pending_uploads and isinstance(final_output, dict):

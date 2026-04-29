@@ -23,6 +23,8 @@ _LOW_BUDGET_ROUNDS_THRESHOLD = 5  # remaining rounds to trigger low-budget nudge
 _READ_STAGNATION_MIN_UNPRODUCTIVE = (
     3  # consecutive unproductive rounds for read stagnation
 )
+_STALE_NEEDS_BUDGET_FRACTION = 0.6
+_MIN_RESOLVED_FOR_SINGLE_SOURCE_WARN = 2
 
 # Final-round synthesis guard: when the agent has used this fraction of its
 # total rounds without producing output (via submit_output), inject a hard
@@ -224,16 +226,35 @@ _COST_AWARENESS_PROMPT = (
     'that contain the numbers, breakdowns, and details you need.\n\n'
     '## Memory Strategy\n\n'
     'You have three memory tiers — use each for its purpose:\n'
-    '1. **scratch_pad** — Lean index of key values only (amounts, names, '
-    'dates, IDs, formulas, short references). NOT for full text or prose. '
-    'Write values the round you discover them.\n'
+    '1. **scratch_pad** — Lean index of key values AND reasoning decisions. '
+    'Record WHY a value matters, not just WHAT it is. '
+    'Example: "Total deductions: $290,929,708 [1] — need to verify against '
+    'Schedule K"\n'
+    '   The scratch pad is for:\n'
+    '   - Key values with context (amounts, names, dates, IDs)\n'
+    '   - Reasoning decisions you will need later (assumptions, interpretive '
+    'choices)\n'
+    '   - Cross-document connections (relationships between data in separate '
+    'tool outputs)\n'
+    '   NOT for: full text, document excerpts, or data already in tool outputs.\n'
     '2. **search_conversation_history** — Full-content recall. Use this to '
     'look up complete tool outputs, document text, or retrieval chunks from '
     'earlier rounds. This is your primary way to revisit detailed content.\n'
     '3. **Tool outputs / downloaded files** — The raw data itself. Re-read '
     'workspace files or re-inspect tools when you need exact content.\n\n'
     'The scratch pad is a quick-reference index, not a content store. '
-    'Keep it under 20 lines of extracted_values.'
+    'Keep it under 20 lines of extracted_values.\n\n'
+    '## Information Needs Tracking\n\n'
+    'Use the `information_needs` tool to track what data you still need to '
+    'find. When a retrieved document references amounts, entities, or issues '
+    'that you cannot yet explain from your current evidence, add them as new '
+    'information needs before continuing. The submit_output gate rejects '
+    'output if any declared need has status "not_attempted".\n\n'
+    '## Reasoning Transparency\n\n'
+    'Before each tool call, write ONE sentence explaining:\n'
+    '- WHAT you are about to do\n'
+    '- WHY (which information need or gap this addresses)\n'
+    'This helps the system track your progress and detect stalls early.'
 )
 
 # ---------------------------------------------------------------------------
@@ -761,6 +782,62 @@ _SUBMIT_OUTPUT_TOOL_SCHEMA: dict = {
                     'Structured uncertainty list. Each entry corresponds '
                     'to a [DRAFT — REQUIRES REVIEW] marker in output_text.'
                 ),
+            },
+            'skip_retrieval_justification': {
+                'type': 'string',
+                'description': (
+                    'If the plan requires retrieval calls but you are '
+                    'confident you have enough data without them, explain '
+                    'why here to override the retrieval floor.'
+                ),
+            },
+        },
+    },
+}
+
+_INFORMATION_NEEDS_TOOL_NAME = 'information_needs'
+
+_INFORMATION_NEEDS_TOOL_SCHEMA: dict = {
+    'name': _INFORMATION_NEEDS_TOOL_NAME,
+    'description': (
+        '[Cost: free] Track what information you need to find. Declare needs '
+        'early, update their status as you search, and resolve them when found. '
+        'The submit_output gate REJECTS your output if any need has status '
+        '"not_attempted" — you must at least try to find every declared need. '
+        'Use mark_not_found with sources_checked if a need is genuinely '
+        'unfindable after searching.'
+    ),
+    'input_schema': {
+        'type': 'object',
+        'required': ['action'],
+        'properties': {
+            'action': {
+                'type': 'string',
+                'enum': ['add', 'resolve', 'mark_not_found', 'mark_searching', 'list'],
+                'description': (
+                    'add: declare a new information need. '
+                    'resolve: mark a need as satisfied (provide resolution). '
+                    'mark_not_found: mark a need as searched but not found (provide sources_checked). '
+                    'mark_searching: mark a need as actively being searched. '
+                    'list: show all needs and their status.'
+                ),
+            },
+            'need_id': {
+                'type': 'string',
+                'description': 'ID of an existing need (required for resolve, mark_not_found, mark_searching).',
+            },
+            'description': {
+                'type': 'string',
+                'description': 'What information is needed (required for add).',
+            },
+            'resolution': {
+                'type': 'string',
+                'description': 'How the need was resolved — the value or finding (required for resolve).',
+            },
+            'sources_checked': {
+                'type': 'array',
+                'items': {'type': 'string'},
+                'description': 'Tool names or queries tried before marking not found.',
             },
         },
     },

@@ -71,4 +71,10 @@ If the scratch pad or citation registry shows the agent retrieved relevant conte
 - The agent had the data but failed to recognize it as relevant or synthesize it
 - The reasoning should note that the data was available in the scratch pad
 
+## Information Needs Check
+
+The `information_needs_check` hard metric is evaluated programmatically — it checks whether all declared information needs were attempted by the agent during execution. If any need has status `not_attempted`, the hard metric fails automatically. You do NOT need to evaluate this; it is handled before your soft evaluation runs.
+
+However, if the hard metrics report that information needs were all attempted but the output still lacks depth, consider whether the agent resolved needs superficially (e.g., marked as "resolved" without extracting meaningful data). This would be a `bad_execution` failure.
+
 Use the `submit_evaluation` tool to return your assessment.

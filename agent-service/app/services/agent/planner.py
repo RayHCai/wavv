@@ -161,6 +161,15 @@ _PLAN_TOOL: dict = {
                             'These are slow and costly.'
                         ),
                     },
+                    'min_retrieve_calls': {
+                        'type': 'integer',
+                        'default': 0,
+                        'description': (
+                            'Minimum retrieval calls before output is accepted. '
+                            'easy=0, medium=1, hard=2, complex=3. Agent can '
+                            'override with justification if retrieval is unnecessary.'
+                        ),
+                    },
                 },
             },
             'eval_criteria': {
@@ -276,6 +285,18 @@ _PLAN_TOOL: dict = {
                 'description': (
                     'Rounds between mid-execution quality checkpoints (Haiku). '
                     '0 = disabled. Recommended: hard = 10, complex = 8.'
+                ),
+            },
+            'initial_information_needs': {
+                'type': 'array',
+                'items': {'type': 'string'},
+                'default': [],
+                'description': (
+                    'Key pieces of information the agent must find to answer '
+                    'the task. Each entry becomes a tracked information need '
+                    'that must be resolved or explicitly marked as '
+                    'searched_not_found before output submission. '
+                    'easy: 1 need, medium: 2-3, hard/complex: 3-5.'
                 ),
             },
         },
@@ -469,6 +490,7 @@ def _parse_plan_output(task_id: str, tool_input: dict[str, Any]) -> PlanOutput:
         timeout_seconds=budget_data.get('timeout_seconds', 600),
         cheap_call_budget=budget_data.get('cheap_call_budget', 40),
         expensive_call_budget=budget_data.get('expensive_call_budget', 20),
+        min_retrieve_calls=budget_data.get('min_retrieve_calls', 0),
     )
 
     # Clamp to safety caps using the planner's own complexity classification
@@ -507,6 +529,7 @@ def _parse_plan_output(task_id: str, tool_input: dict[str, Any]) -> PlanOutput:
         replan_triggers=replan_triggers,
         progress_definition=tool_input.get('progress_definition', ''),
         checkpoint_interval=tool_input.get('checkpoint_interval', 0),
+        initial_information_needs=tool_input.get('initial_information_needs', []),
         unsolvable=tool_input.get('unsolvable', False),
         unsolvable_reason=tool_input.get('unsolvable_reason', ''),
     )

@@ -37,6 +37,7 @@ from app.services.agent.tools.docling_utils import (
 from .constants import (
     _EVIDENCE_TOOL_SCHEMA,
     _HUMAN_INPUT_TOOL_SCHEMA,
+    _INFORMATION_NEEDS_TOOL_SCHEMA,
     _INSPECT_RETRIEVALS_TOOL_SCHEMA,
     _LOOKUP_SKILL_TOOL_SCHEMA,
     _MATERIALIZATION_MODEL,
@@ -1093,6 +1094,7 @@ def build_tool_schemas(
             _LOOKUP_SKILL_TOOL_SCHEMA,
             _EVIDENCE_TOOL_SCHEMA,
             _HUMAN_INPUT_TOOL_SCHEMA,
+            _INFORMATION_NEEDS_TOOL_SCHEMA,
             _SUBMIT_OUTPUT_TOOL_SCHEMA,
         ]
     )

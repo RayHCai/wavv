@@ -37,6 +37,7 @@ from app.services.agent.observability import AgentTracer
 from .checks import (
     _build_async_pairs,
     _check_replan_triggers,
+    _check_soft_replan_triggers,
     _check_sufficiency,
     _maybe_amend_plan,
     check_early_answer,
@@ -221,6 +222,17 @@ def _build_initial_messages(
                 '## Scratch Pad (lean index — values only)\n\n' + sp_summary
             )
 
+    # Information needs from planner
+    if plan.initial_information_needs:
+        _needs_list = '\n'.join(f'- {n}' for n in plan.initial_information_needs)
+        user_parts.append(
+            '## Information Needs\n\n'
+            'These information needs must be addressed before submitting output. '
+            'Use the `information_needs` tool to track their status. The '
+            '`submit_output` gate will reject your output if any need has '
+            'status "not_attempted".\n\n' + _needs_list
+        )
+
     # Evaluator feedback for retry with same plan
     if evaluator_feedback:
         user_parts.append(
@@ -296,6 +308,15 @@ def _init_state(
                     )
             except Exception:
                 logger.warning('Failed to pre-load skill: %s', skill_ref, exc_info=True)
+
+    # Seed information needs from planner
+    if plan.initial_information_needs:
+        for desc in plan.initial_information_needs:
+            state.information_needs.add(desc, declared_by='planner', round_num=0)
+        logger.info(
+            'Seeded %d information need(s) from plan',
+            len(plan.initial_information_needs),
+        )
 
     # Wire up progress tracker
     if scratch_pad is not None:
@@ -461,6 +482,38 @@ def execute(  # noqa: PLR0915
 
             # Reset per-round state
             _disabled_this_round.clear()
+
+            # ---- Structured execution trace logging -----
+            if tracer is not None:
+                _needs_status: dict[str, int] = {}
+                if state.information_needs.list_all():
+                    _all_needs = state.information_needs.list_all()
+                    _needs_status = {
+                        'total': len(_all_needs),
+                        'resolved': sum(
+                            1 for n in _all_needs if n.status == 'resolved'
+                        ),
+                        'not_attempted': len(
+                            state.information_needs.get_not_attempted()
+                        ),
+                    }
+                tracer.event(
+                    name='execution_step',
+                    metadata={
+                        'round': round_num + 1,
+                        'max_rounds': max_tool_rounds,
+                        'budget_remaining': (
+                            call_budget.remaining if call_budget else None
+                        ),
+                        'extracted_values': (
+                            scratch_pad.extracted_values_count() if scratch_pad else 0
+                        ),
+                        'information_needs': _needs_status,
+                        'has_output': state.output.final_output is not None,
+                        'retrieval_calls': state.calls.total_retrieval_calls,
+                    },
+                    parent=parent_span,
+                )
 
             # ---- Plan step injection (with optional plan amendment) -----
             if (
@@ -1113,6 +1166,23 @@ def execute(  # noqa: PLR0915
                     round_num + 1,
                     max_tool_rounds,
                 )
+
+            # Priority 4: Soft replan triggers from information needs.
+            if nudge_msg is None and not _last_nudge_rounds.get('_soft_replan_fired'):
+                _soft_replan_msg = _check_soft_replan_triggers(
+                    state.information_needs,
+                    round_num,
+                    max_tool_rounds,
+                    plan,
+                )
+                if _soft_replan_msg:
+                    nudge_msg = _soft_replan_msg
+                    _last_nudge_rounds['_soft_replan_fired'] = True
+                    logger.info(
+                        'Soft replan trigger at round %d: %s',
+                        round_num + 1,
+                        _soft_replan_msg[:100],
+                    )
 
             # Consolidated progress nudge (idle stagnation OR sparse midpoint)
             if nudge_msg is None and (

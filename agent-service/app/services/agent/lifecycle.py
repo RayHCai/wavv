@@ -39,6 +39,7 @@ from app.services.agent.core_api_client import (
 )
 from app.services.agent.hard_evaluator import evaluate_hard_metrics
 from app.services.agent.observability import get_tracer
+from app.services.agent.output_refiner import critique_and_revise, critique_only
 from app.services.agent.skill_config import clamp_budget
 from app.services.agent.soft_evaluator import evaluate_soft_metrics
 from app.services.agent.tools import download, mcp_client
@@ -55,6 +56,7 @@ _MAX_RETRIES: int = 2
 _CONFIDENCE_MEDIUM_THRESHOLD = 0.7
 _CONFIDENCE_LOW_THRESHOLD = 0.4
 _USABLE_THRESHOLD = 0.3
+_CRITIQUE_REEXEC_MIN_BUDGET = 15
 
 # All non-internal tools every agent gets access to.
 _ALL_AGENT_TOOLS: list[str] = [
@@ -858,6 +860,7 @@ def _run_task_inner(task: TaskRequest) -> TaskResult:  # noqa: PLR0911, PLR0915
         # markers recorded in the scratch pad still resolve to their
         # original sources (chunks discovered during earlier attempts).
         _persisted_citation_registry = None
+        _critique_reexecuted = False
 
         for attempt in range(1 + max_retries):
             attempt_label = f'attempt-{attempt + 1}'
@@ -1008,6 +1011,95 @@ def _run_task_inner(task: TaskRequest) -> TaskResult:  # noqa: PLR0911, PLR0915
                 )
                 return result
 
+            # -- CRITIQUE → optional re-execution --------------------------------
+            # Run a lightweight critique. If the dominant issue is a data_gap
+            # (missing data that requires retrieval), re-enter the executor
+            # instead of doing text-only revision. Capped at one re-execution.
+            if (
+                final_output is not None
+                and not budget_exceeded
+                and not replan_requested
+            ):
+                try:
+                    _needs_rev, _issues, _dominant_type = critique_only(
+                        final_output if isinstance(final_output, dict) else {},
+                        task,
+                        plan_output,
+                        scratch_pad,
+                        call_budget,
+                        tracer=tracer,
+                    )
+                    if _needs_rev and _issues:
+                        _remaining = call_budget.remaining if call_budget else 999
+                        if (
+                            _dominant_type == 'data_gap'
+                            and _remaining > _CRITIQUE_REEXEC_MIN_BUDGET
+                            and not _critique_reexecuted
+                        ):
+                            # Re-execute with critique feedback
+                            logger.info(
+                                'Task %s | critique found data_gap issues, '
+                                're-executing (budget remaining: %d)',
+                                task.task_id,
+                                _remaining,
+                            )
+                            _critique_feedback = (
+                                'CRITIQUE FEEDBACK (data gaps found):\n'
+                                + '\n'.join(f'- {i}' for i in _issues[:5])
+                                + '\n\nSearch for the missing data and '
+                                'resubmit your output.'
+                            )
+                            # Capture citation registry before re-execution
+                            if isinstance(final_output, dict):
+                                _pre_cit = final_output.get('_citation_registry')
+                                if _pre_cit is not None:
+                                    _persisted_citation_registry = _pre_cit
+
+                            with tracer.span(
+                                f'reexecution-{attempt_label}'
+                            ) as reexec_span:
+                                (
+                                    final_output,
+                                    budget_exceeded,
+                                    replan_requested,
+                                ) = executor.execute(
+                                    plan_output,
+                                    task,
+                                    skill,
+                                    tracer,
+                                    mcp_tools=mcp_tools,
+                                    call_budget=call_budget,
+                                    parent_span=reexec_span,
+                                    download_manifest=download_manifest,
+                                    scratch_pad=scratch_pad,
+                                    workspace_dir=task_workspace,
+                                    evaluator_feedback=_critique_feedback,
+                                    citation_registry=(_persisted_citation_registry),
+                                )
+                            _critique_reexecuted = True
+                            tracer.flush()
+
+                            # Re-capture citation registry
+                            if isinstance(final_output, dict):
+                                _rc = final_output.get('_citation_registry')
+                                if _rc is not None:
+                                    _persisted_citation_registry = _rc
+                        else:
+                            # Text-only revision for non-data-gap issues
+                            final_output = critique_and_revise(
+                                final_output if isinstance(final_output, dict) else {},
+                                task,
+                                plan_output,
+                                scratch_pad,
+                                call_budget,
+                                tracer=tracer,
+                            )
+                except Exception:
+                    logger.warning(
+                        'Critique step failed — proceeding to evaluation',
+                        exc_info=True,
+                    )
+
             # -- EVALUATE ---------------------------------------------------
             # Inject citation registry into citation_integrity hard metrics
             # so the evaluator can use set-membership instead of regex.
@@ -1020,6 +1112,36 @@ def _run_task_inner(task: TaskRequest) -> TaskResult:  # noqa: PLR0911, PLR0915
                 for _hm in plan_output.eval_criteria.hard_metrics:
                     if _hm.metric_type == 'citation_integrity':
                         _hm.check_params['_citation_registry'] = _cit_reg
+
+            # Inject information needs registry into hard metrics.
+            _info_needs_reg = (
+                final_output.pop('_information_needs_registry', None)
+                if isinstance(final_output, dict)
+                else None
+            )
+            if _info_needs_reg is not None:
+                # Check if the planner already created an
+                # information_needs_check metric; if not, add one.
+                _has_in_check = any(
+                    _hm.metric_type == 'information_needs_check'
+                    for _hm in plan_output.eval_criteria.hard_metrics
+                )
+                if not _has_in_check:
+                    from app.schemas.types import HardMetric as _HardMetric
+
+                    plan_output.eval_criteria.hard_metrics.append(
+                        _HardMetric(
+                            metric_id='_auto_information_needs',
+                            metric_type='information_needs_check',
+                            description='Verify all identified information needs are resolved',
+                            check_params={},
+                        )
+                    )
+                for _hm in plan_output.eval_criteria.hard_metrics:
+                    if _hm.metric_type == 'information_needs_check':
+                        _hm.check_params['_information_needs_registry'] = (
+                            _info_needs_reg
+                        )
 
             # Build citation context summary for the soft evaluator so it
             # can see what sources were actually retrieved, even when raw
@@ -1045,11 +1167,14 @@ def _run_task_inner(task: TaskRequest) -> TaskResult:  # noqa: PLR0911, PLR0915
                 )
             tracer.flush()
 
-            # Clean non-serializable CitationRegistry from plan_output so it
-            # doesn't leak into the TaskResult (PydanticSerializationError).
+            # Clean non-serializable registries from plan_output so they
+            # don't leak into the TaskResult (PydanticSerializationError).
             if _cit_reg is not None:
                 for _hm in plan_output.eval_criteria.hard_metrics:
                     _hm.check_params.pop('_citation_registry', None)
+            if _info_needs_reg is not None:
+                for _hm in plan_output.eval_criteria.hard_metrics:
+                    _hm.check_params.pop('_information_needs_registry', None)
 
             logger.info(
                 'Task %s | %s | evaluation: passed=%s score=%d',
@@ -1097,9 +1222,11 @@ def _run_task_inner(task: TaskRequest) -> TaskResult:  # noqa: PLR0911, PLR0915
         # Strip non-serializable internal keys before building result
         if isinstance(final_output, dict):
             final_output.pop('_citation_registry', None)
+            final_output.pop('_information_needs_registry', None)
         if plan_output is not None:
             for _hm in plan_output.eval_criteria.hard_metrics:
                 _hm.check_params.pop('_citation_registry', None)
+                _hm.check_params.pop('_information_needs_registry', None)
         result = TaskResult(
             task_id=task.task_id,
             status=TaskStatus.COMPLETED,

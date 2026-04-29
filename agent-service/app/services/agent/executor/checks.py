@@ -20,11 +20,14 @@ from .constants import (
     _AMENDMENT_SYSTEM,
     _MAX_PLAN_AMENDMENTS,
     _MAX_SUFFICIENCY_BOUNCES,
+    _MIN_RESOLVED_FOR_SINGLE_SOURCE_WARN,
     _PERSISTENT_ERROR_PATTERNS,
     _PLACEHOLDER_PATTERNS,
+    _STALE_NEEDS_BUDGET_FRACTION,
     _TRANSIENT_ERROR_PATTERNS,
 )
 from .context import _extract_plan_phase
+from .information_needs import InformationNeedsRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -598,3 +601,64 @@ def check_early_answer(
     except Exception:
         logger.warning('Early answer check failed — continuing', exc_info=True)
         return None
+
+
+# ---------------------------------------------------------------------------
+# Soft replan triggers — advisory nudges based on information needs
+# ---------------------------------------------------------------------------
+
+
+def _check_soft_replan_triggers(
+    information_needs: InformationNeedsRegistry,
+    round_num: int,
+    max_rounds: int,
+    plan: PlanOutput,  # noqa: ARG001
+) -> str | None:
+    """Check for soft replan conditions based on information needs progress.
+
+    Returns an advisory message string (injected as a nudge) or None.
+    These are NOT full replans — they are course-correction nudges.
+    """
+    all_needs = information_needs.list_all()
+    if not all_needs:
+        return None
+
+    total = len(all_needs)
+    not_attempted = information_needs.get_not_attempted()
+    resolved = [n for n in all_needs if n.status == 'resolved']
+
+    # --- Stale information needs ---
+    # If >50% of needs are still not_attempted at 60% budget, nudge.
+    budget_fraction = (round_num + 1) / max(max_rounds, 1)
+    if (
+        budget_fraction >= _STALE_NEEDS_BUDGET_FRACTION
+        and len(not_attempted) > total / 2
+    ):
+        return (
+            f'INFORMATION NEEDS WARNING: You are at round '
+            f'{round_num + 1}/{max_rounds} ({budget_fraction:.0%} of budget) '
+            f'but {len(not_attempted)}/{total} information needs are still '
+            f'not attempted:\n'
+            + '\n'.join(f'  - {n.description}' for n in not_attempted[:5])
+            + '\n\nPrioritize searching for these needs NOW before you '
+            'run out of budget. Mark needs as searched_not_found if '
+            'you have genuinely tried and failed.'
+        )
+
+    # --- Single source research ---
+    # If all resolved needs cite the same single source, warn.
+    if len(resolved) >= _MIN_RESOLVED_FOR_SINGLE_SOURCE_WARN:
+        all_sources: set[str] = set()
+        for need in resolved:
+            all_sources.update(need.sources_checked)
+        if len(all_sources) == 1:
+            return (
+                f'SINGLE SOURCE WARNING: All {len(resolved)} resolved '
+                f'information needs were answered from a single source '
+                f'({next(iter(all_sources))}). Consider whether additional '
+                f'sources could provide verification or complementary data. '
+                f'This is advisory — proceed if the single source is '
+                f'sufficient for the task.'
+            )
+
+    return None

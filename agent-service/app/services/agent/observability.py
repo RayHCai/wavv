@@ -315,6 +315,27 @@ class AgentTracer:
                 with suppress(Exception):
                     span.end()
 
+    def event(
+        self,
+        name: str,
+        metadata: dict | None = None,
+        parent: Any | None = None,
+    ) -> None:
+        """Log a structured event to the trace (no duration).
+
+        Used for observability checkpoints — execution step summaries,
+        information needs status, budget snapshots, etc.
+        """
+        if self._trace is None:
+            return
+        try:
+            node = _node(self._trace, parent)
+            node.event(
+                name=name, metadata=_sanitize_value(metadata) if metadata else {}
+            )
+        except Exception as exc:
+            logger.debug('Langfuse event error: %s', exc)
+
     def flush(self) -> None:
         """Force-flush all pending Langfuse events to the server.
 
