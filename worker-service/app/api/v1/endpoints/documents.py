@@ -3,101 +3,13 @@ Document management endpoints for vector deletion.
 """
 
 import structlog
-import weaviate
 from fastapi import APIRouter, HTTPException, status
 
 from app.core.config import settings
-from app.services.business_logic import weaviate_schema as _ws
-from app.services.weaviate_client import create_weaviate_client, ensure_tenant_ready
 
 logger = structlog.get_logger()
 
 router = APIRouter()
-
-
-def _delete_chunks_from_tenant(tenant_collection, tenant: str, document_id: str) -> int:
-    """
-    Delete all chunks for a document from a specific tenant.
-
-    Args:
-        tenant_collection: Weaviate collection with tenant context
-        tenant: Tenant name
-        document_id: Document identifier
-
-    Returns:
-        Number of chunks deleted
-    """
-    deleted_count = 0
-
-    # Query for all chunks with this document_id
-    response = tenant_collection.query.fetch_objects(
-        filters=weaviate.classes.query.Filter.by_property(_ws.PROP_DOCUMENT_ID).equal(
-            document_id
-        ),
-        limit=10000,  # Large limit to get all chunks
-    )
-
-    chunks_to_delete = response.objects
-
-    # Delete each chunk
-    for chunk in chunks_to_delete:
-        try:
-            tenant_collection.data.delete_by_id(chunk.uuid)
-            deleted_count += 1
-        except Exception as delete_error:
-            logger.warning(
-                'chunk_deletion_failed',
-                chunk_uuid=str(chunk.uuid),
-                tenant=tenant,
-                document_id=document_id,
-                error=str(delete_error),
-            )
-            # Continue deleting other chunks
-
-    if chunks_to_delete:
-        logger.info(
-            'tenant_chunks_deleted',
-            tenant=tenant,
-            document_id=document_id,
-            chunks_deleted=len(chunks_to_delete),
-        )
-
-    return deleted_count
-
-
-def _process_all_tenants(collection, document_id: str) -> int:
-    """
-    Process all tenants and delete document chunks from each.
-
-    Args:
-        collection: Weaviate collection
-        document_id: Document identifier
-
-    Returns:
-        Total number of chunks deleted across all tenants
-    """
-    tenants = collection.tenants.get()
-    tenant_list = list(tenants) if tenants else []
-
-    total_deleted = 0
-
-    # Search across all tenants for chunks with this document_id
-    for tenant in tenant_list:
-        try:
-            ensure_tenant_ready(collection, tenant, max_warmup_attempts=3)
-            tenant_collection = collection.with_tenant(tenant)
-            deleted = _delete_chunks_from_tenant(tenant_collection, tenant, document_id)
-            total_deleted += deleted
-        except Exception as tenant_error:
-            logger.warning(
-                'tenant_processing_failed',
-                tenant=tenant,
-                document_id=document_id,
-                error=str(tenant_error),
-            )
-            # Continue with other tenants
-
-    return total_deleted
 
 
 @router.delete(
@@ -107,6 +19,7 @@ def _process_all_tenants(collection, document_id: str) -> int:
 )
 async def delete_document_vectors(
     document_id: str,
+    organization_id: str | None = None,
     collection_name: str | None = None,
 ):
     """
@@ -117,6 +30,9 @@ async def delete_document_vectors(
 
     Args:
         document_id: Unique document identifier
+        organization_id: Organization ID (Weaviate tenant). When provided,
+            targets the specific tenant for efficient single-call deletion.
+            When omitted, scans all tenants (slower, backward-compatible).
         collection_name: Weaviate collection name (defaults to TaxDocuments)
 
     Returns:
@@ -125,26 +41,53 @@ async def delete_document_vectors(
     Raises:
         HTTPException: If there's an error connecting to Weaviate
     """
+    from app.services.business_logic.document_embedder import (
+        delete_document_from_weaviate,
+    )
+    from app.services.weaviate_client import create_weaviate_client
+
     effective_collection = collection_name or settings.WEAVIATE_COLLECTION_NAME
     logger.info(
         'deleting_document_vectors',
         document_id=document_id,
+        organization_id=organization_id,
         collection_name=effective_collection,
     )
 
     try:
-        # Create Weaviate client
+        if organization_id:
+            # Fast path: delegate to the efficient batch-delete implementation
+            result = await delete_document_from_weaviate(
+                document_id, organization_id, collection_name=effective_collection
+            )
+            return {
+                'success': True,
+                'document_id': document_id,
+                'chunks_deleted': result.get('deleted_count', 0),
+            }
+
+        # Fallback: scan all tenants when organization_id is not provided
         client = create_weaviate_client()
-
         try:
-            # Get collection
             collection = client.collections.get(effective_collection)
+            tenants = collection.tenants.get()
+            tenant_list = list(tenants) if tenants else []
+            total_deleted = 0
 
-            # Process all tenants and delete chunks
-            total_deleted = _process_all_tenants(collection, document_id)
-
+            for tenant in tenant_list:
+                try:
+                    result = await delete_document_from_weaviate(
+                        document_id, tenant, collection_name=effective_collection
+                    )
+                    total_deleted += result.get('deleted_count', 0)
+                except Exception as tenant_error:
+                    logger.warning(
+                        'tenant_deletion_failed',
+                        tenant=tenant,
+                        document_id=document_id,
+                        error=str(tenant_error),
+                    )
         finally:
-            # Always close the client
             client.close()
 
     except ValueError as e:
@@ -157,12 +100,6 @@ async def delete_document_vectors(
     except Exception as e:
         logger.exception(
             'delete_document_vectors_failed', document_id=document_id, error=str(e)
-        )
-        # Return success for idempotency - vectors may not exist
-        logger.info(
-            'deletion_completed_with_errors',
-            document_id=document_id,
-            note='Returning success for idempotency',
         )
         return {
             'success': True,

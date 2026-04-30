@@ -146,10 +146,6 @@ class Settings(BaseSettings):
     HYBRID_SEARCH_TOP_K: int = 5
     RERANK_TOP_K: int = 10
 
-    # Response Parameters
-    MAX_CONTEXT_TOKENS: int = 8000
-    LLM_MAX_RESPONSE_TOKENS: int = 4000
-
     # Structured KV Extraction (P5)
     KV_EXTRACTION_MODEL: str = 'claude-haiku-4-5-20251001'
     KV_EXTRACTION_MAX_TOKENS: int = 8192
@@ -157,15 +153,10 @@ class Settings(BaseSettings):
     # Feature Flags — set False to restore prior behavior
     ENABLE_HAIKU_FORM_DETECTION: bool = True
     ENABLE_ENHANCED_CROSS_REF: bool = True
-    ENABLE_DYNAMIC_ALPHA: bool = True
     ENABLE_QUERY_ENTITY_RESOLUTION: bool = True
     ENABLE_KEYWORD_FALLBACK: bool = True
-    ENABLE_ENRICHED_CONTENT_STORAGE: bool = True
     ENABLE_ENTITY_NAME_NORMALIZATION: bool = True
     ENABLE_REGEX_STRUCTURAL_EXTRACTION: bool = True
-    ENABLE_DEFAULT_DYNAMIC_ALPHA: bool = (
-        True  # Haiku alpha for ALL queries (not just ambiguous)
-    )
 
     # Structural Metadata Extraction (regex, Phase 2)
     STRUCTURAL_METADATA_SAMPLE_MAX_TOKENS: int = 5000
@@ -177,18 +168,9 @@ class Settings(BaseSettings):
     ENABLE_DOC_TYPE_CLASSIFIER: bool = True
     DOC_TYPE_CLASSIFIER_CONFIDENCE_THRESHOLD: float = 0.6
 
-    # Document Routing (Phase 1.4 — reconcile classifier + P0 document_category)
-    ENABLE_DOCUMENT_ROUTING: bool = True
-
-    # Separate BM25 vs Embedding Content Fields (Phase 5)
-    ENABLE_SEPARATE_BM25_FIELD: bool = True
-
     # Correspondence Chunker + Multi-Document Detection (Phase 6)
     ENABLE_CORRESPONDENCE_CHUNKER: bool = True
     ENABLE_MULTI_DOC_DETECTION: bool = True
-
-    # Query-Side Improvements (Phase 7)
-    ENABLE_CONTINUOUS_ALPHA: bool = True
 
     # Form Detection (two-pass: regex + Haiku fallback)
     FORM_DETECTION_MODEL: str = 'claude-haiku-4-5-20251001'
@@ -204,15 +186,11 @@ class Settings(BaseSettings):
     NARRATIVE_CHUNK_TARGET_TOKENS: int = 512
 
     # Enhanced Cross-Referencing
-    CROSS_REF_SEMANTIC_SIMILARITY_THRESHOLD: float = 0.7
     CROSS_REF_DOLLAR_TOLERANCE: float = 0.01
     CROSS_REF_ABSOLUTE_MIN: float = 100.0  # Minimum absolute dollar tolerance
 
     # Broadening
     MAX_SINGLE_DOC_RATIO: float = 0.6  # Document concentration trigger for broadening
-
-    # Free-text Jurisdiction (Phase 1.2)
-    ENABLE_FREE_TEXT_JURISDICTION: bool = True
 
     # Per-Segment Metadata Extraction (Phase 1.5)
     ENABLE_PER_SEGMENT_METADATA: bool = True
@@ -250,15 +228,6 @@ class Settings(BaseSettings):
     # the dominant document with relaxed filters so the context window is filled.
     ENABLE_SAME_DOC_EXPANSION: bool = True
     SAME_DOC_EXPANSION_TOP_K: int = 20
-
-    # Intent-Aware Doc Type Filter (Phase 9.1)
-    # When document_category and doc_type conflict (e.g. user wants workpapers
-    # but doc_type is a form number), drop the doc_type metadata filter so the
-    # form number is matched by BM25 via content_bm25 instead.
-    ENABLE_INTENT_AWARE_DOC_TYPE_FILTER: bool = True
-
-    # Content-Aware Token Budget (Phase 10)
-    CONTENT_AWARE_MAX_TOKENS: int = 16_000
 
     model_config = SettingsConfigDict(
         env_file='.env', env_file_encoding='utf-8', case_sensitive=True, extra='ignore'

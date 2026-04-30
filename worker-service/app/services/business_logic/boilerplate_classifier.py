@@ -5,20 +5,17 @@ Uses statistical features (entropy, dictionary ratio, pattern density)
 to classify individual lines as boilerplate or content.
 """
 
-import math
 import re
-from collections import Counter
 
 from app.core.config import settings
+from app.services.business_logic.text_quality import shannon_entropy
 
 
 def _line_entropy(line: str) -> float:
     """Shannon entropy of characters in a line, normalized to [0, 1]."""
-    if not line or len(line) < 3:
+    entropy = shannon_entropy(line)
+    if entropy == 0.0:
         return 0.0
-    freq = Counter(line)
-    total = len(line)
-    entropy = -sum((c / total) * math.log2(c / total) for c in freq.values())
     # Max entropy for printable ASCII ~6.5 bits
     return min(entropy / 6.5, 1.0)
 

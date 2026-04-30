@@ -5,9 +5,7 @@ Scores chunk text quality using statistical signals. Low-quality chunks
 — no data loss. The score enables downstream query-time filtering.
 """
 
-import math
 import re
-from collections import Counter
 from dataclasses import dataclass, field
 
 import structlog
@@ -361,15 +359,18 @@ def _dictionary_word_ratio(words: list[str]) -> float:
 
 
 def _character_entropy(text: str) -> float:
-    """Shannon entropy of character distribution, normalized to [0, 1]."""
-    if not text:
+    """Shannon entropy of character distribution, normalized to [0, 1].
+
+    Normalizes raw entropy so that the healthy English-text range [3.0, 5.0]
+    maps to 1.0, with linear falloff outside that band.
+    """
+    from app.services.business_logic.text_quality import shannon_entropy
+
+    entropy = shannon_entropy(text)
+    if entropy == 0.0:
         return 0.0
-    freq = Counter(text)
-    total = len(text)
-    entropy = -sum((c / total) * math.log2(c / total) for c in freq.values())
     # English text typically has entropy ~4.0-4.5 bits per char.
     # OCR garbage tends to be higher (more random chars) or lower (repeated chars).
-    # Normalize: entropy in [3.0, 5.0] is healthy → score near 1.0
     if 3.0 <= entropy <= 5.0:
         return 1.0
     if entropy < 3.0:
