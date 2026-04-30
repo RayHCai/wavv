@@ -187,12 +187,6 @@ export function UniversalSearch() {
                                         Home
                                     </CommandItem>
                                     <CommandItem
-                                        onSelect={() => navigate('/workspaces')}
-                                    >
-                                        <Folder className="mr-2 h-4 w-4 text-muted-foreground" />
-                                        All Workspaces
-                                    </CommandItem>
-                                    <CommandItem
                                         onSelect={() => {
                                             setOpen(false);
                                             setQuery('');

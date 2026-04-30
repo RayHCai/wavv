@@ -14,21 +14,6 @@ import {
 import { ChatTurn } from './ChatTurn';
 import { InputBar } from './InputBar';
 
-function contextLabel(type: string): string {
-    switch (type) {
-        case 'workspace':
-            return 'Workspace';
-        case 'project':
-            return 'Project';
-        case 'task':
-            return 'Task';
-        case 'tax-library':
-            return 'Tax Library';
-        default:
-            return 'General';
-    }
-}
-
 /** Floating action button to toggle the chat side panel */
 export function GlobalChatFab() {
     const { isOpen, toggleChat } = useChatPanel();
@@ -75,14 +60,7 @@ export function GlobalChatFab() {
  *     `citations`, so a re-fetch mirrors them onto the local Turn.
  */
 export function GlobalChatPanel() {
-    const {
-        isOpen,
-        closeChat,
-        navigateToExpanded,
-        openChat,
-        contextEnabled,
-        toggleContextEnabled,
-    } = useChatPanel();
+    const { isOpen, closeChat, navigateToExpanded, openChat } = useChatPanel();
 
     const chat = useChatConversation();
     const {
@@ -104,10 +82,8 @@ export function GlobalChatPanel() {
         thinkingStartedAt,
         questionsCount,
         sourcesCount,
-        scopeTags,
         inputPlaceholder,
         userInitial,
-        pageContext,
         handleSend,
         handleStop,
         handleContinueFromInterrupted,
@@ -223,9 +199,7 @@ export function GlobalChatPanel() {
                         How can I help you?
                     </p>
                     <p className="font-sans text-xs text-gray-400 mt-2 max-w-[220px] text-center leading-normal">
-                        {pageContext.type !== 'general'
-                            ? `Context: ${contextLabel(pageContext.type)}${pageContext.label ? ` — ${pageContext.label}` : ''}`
-                            : 'Ask anything about your workspace'}
+                        Ask anything about your workspace
                     </p>
                 </div>
             ) : (
@@ -283,9 +257,6 @@ export function GlobalChatPanel() {
                     isRunning={Boolean(activeTaskId)}
                     disabled={isSubmitting || Boolean(activeTaskId)}
                     placeholder={inputPlaceholder}
-                    scopeTags={scopeTags}
-                    contextEnabled={contextEnabled}
-                    onToggleContext={toggleContextEnabled}
                     attachedDocuments={attachedDocuments}
                     onAttachDocument={handleAttachDocument}
                     onRemoveDocument={handleRemoveDocument}

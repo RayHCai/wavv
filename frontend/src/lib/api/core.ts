@@ -74,8 +74,6 @@ export interface WorkspaceProject {
     createdAt: string;
 }
 
-export type WorkspaceAccessType = 'owned' | 'member' | 'shell';
-
 export interface Workspace {
     id: string;
     name: string;
@@ -92,10 +90,41 @@ export interface Workspace {
     updatedAt: string;
     workspaceProjects?: WorkspaceProject[];
     progress?: number;
-    accessType?: WorkspaceAccessType;
-    workspaceOwners?: User[];
-    workspaceMembers?: User[];
 }
+
+// ─── Sidebar Types ──────────────────────────────────────────────────────────
+
+export interface SidebarProject {
+    order: number;
+    workspaceProjectId: string;
+    project: Project & { createdBy?: User };
+    isShared: boolean;
+}
+
+export interface SidebarWorkspace {
+    id: string;
+    name: string;
+    description?: string;
+    createdAt: string;
+    updatedAt: string;
+    projects: SidebarProject[];
+}
+
+export interface SidebarProjectItem {
+    type: 'project';
+    order: number;
+    workspaceProjectId: string;
+    project: Project & { createdBy?: User };
+    isShared: boolean;
+}
+
+export interface SidebarWorkspaceItem {
+    type: 'workspace';
+    order: number;
+    workspace: SidebarWorkspace;
+}
+
+export type SidebarItem = SidebarProjectItem | SidebarWorkspaceItem;
 
 export interface Project {
     id: string;

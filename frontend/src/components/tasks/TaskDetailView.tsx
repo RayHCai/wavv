@@ -813,10 +813,31 @@ export function TaskDetailView({
                 toast.error('Authentication required');
                 return;
             }
-            await taskCommentApi.createComment(token, task.projectId, task.id, {
-                comment: content,
-            });
-            loadComments();
+            const result = await taskCommentApi.createComment(
+                token,
+                task.projectId,
+                task.id,
+                { comment: content },
+            );
+            // Swap the optimistic comment with the real server data
+            const server = result.data as any;
+            if (server?.id) {
+                setComments((prev) =>
+                    prev.map((c) =>
+                        c.id === optimisticId
+                            ? {
+                                  ...c,
+                                  id: server.id,
+                                  createdAt: server.createdAt || c.createdAt,
+                                  updatedAt: server.updatedAt || c.updatedAt,
+                                  user: server.createdBy || c.user,
+                              }
+                            : c,
+                    ),
+                );
+            } else {
+                loadComments();
+            }
         } catch (error) {
             setComments((prev) => prev.filter((c) => c.id !== optimisticId));
             console.error('Failed to create comment:', error);
@@ -871,17 +892,6 @@ export function TaskDetailView({
                 </div>
                 {/* Header actions — approval buttons + more */}
                 <div className="flex items-center gap-1.5 shrink-0">
-                    {canForward && (
-                        <Button
-                            size="sm"
-                            className="cursor-pointer bg-[var(--accent-500)] hover:bg-[#4a6f8a] text-white h-7 text-[12px]"
-                            onClick={handleSubmitTask}
-                            disabled={isApprovalLoading}
-                        >
-                            <Send className="h-3 w-3 mr-1.5" />
-                            Forward
-                        </Button>
-                    )}
                     {canApprove && (
                         <Button
                             size="sm"
@@ -904,18 +914,6 @@ export function TaskDetailView({
                         <span className="text-[11px] text-amber-600">
                             {openCommentsCount} unresolved
                         </span>
-                    )}
-                    {canReject && (
-                        <Button
-                            size="sm"
-                            variant="outline"
-                            className="cursor-pointer border-red-200 text-red-600 hover:bg-red-50 h-7 text-[12px]"
-                            onClick={() => dialogs.openReject()}
-                            disabled={isApprovalLoading}
-                        >
-                            <XCircle className="h-3 w-3 mr-1.5" />
-                            Reject
-                        </Button>
                     )}
                     {canReopen && (
                         <Button
@@ -950,9 +948,15 @@ export function TaskDetailView({
                                     <Lock className="h-3 w-3 ml-auto text-[#a1a1aa]" />
                                 )}
                             </DropdownMenuItem>
-                            <DropdownMenuItem onClick={handleCopyTask}>
+                            <DropdownMenuItem
+                                onClick={handleCopyTask}
+                                disabled={isLocked}
+                            >
                                 <Copy className="h-4 w-4 mr-2" />
                                 Copy Task
+                                {isLocked && (
+                                    <Lock className="h-3 w-3 ml-auto text-[#a1a1aa]" />
+                                )}
                             </DropdownMenuItem>
                             <DropdownMenuSeparator />
                             <DropdownMenuItem
@@ -1071,10 +1075,18 @@ export function TaskDetailView({
                             <DropdownMenuSeparator />
                             <DropdownMenuItem
                                 onClick={() => dialogs.openDelete()}
-                                className="text-destructive focus:text-destructive"
+                                disabled={isLocked}
+                                className={
+                                    isLocked
+                                        ? ''
+                                        : 'text-destructive focus:text-destructive'
+                                }
                             >
                                 <Trash2 className="h-4 w-4 mr-2" />
                                 Delete Task
+                                {isLocked && (
+                                    <Lock className="h-3 w-3 ml-auto text-[#a1a1aa]" />
+                                )}
                             </DropdownMenuItem>
                         </DropdownMenuContent>
                     </DropdownMenu>
@@ -1228,7 +1240,10 @@ export function TaskDetailView({
                                         'cursor-text hover:bg-[#f4f4f5]/50 rounded-md -mx-2 px-2 py-1 transition-colors',
                                 )}
                             >
-                                {descValue || 'Add a description'}
+                                {descValue ||
+                                    (isLocked
+                                        ? 'No description'
+                                        : 'Add a description')}
                             </div>
                         )}
                     </div>

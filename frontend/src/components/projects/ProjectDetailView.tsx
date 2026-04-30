@@ -44,6 +44,7 @@ import {
 } from '@/lib/api';
 import { useSidebarRefresh } from '@/contexts/SidebarContext';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { ProjectCalendarView } from '@/components/projects/ProjectCalendarView';
 import { TaskDetailView } from '@/components/tasks/TaskDetailView';
 import { TaskList, type TaskListRef } from './TaskList';
@@ -1266,6 +1267,26 @@ export function ProjectDetailView({
                                         : 'text-gray-500 hover:text-gray-900 hover:bg-gray-50',
                                 )}
                                 onClick={async () => {
+                                    // Client-side validation: all tasks must be completed before locking
+                                    if (!isLocked) {
+                                        const incompleteTasks = tasks.filter(
+                                            (t) =>
+                                                t.approvalStatus !==
+                                                'COMPLETED',
+                                        );
+                                        if (tasks.length === 0) {
+                                            toast.error(
+                                                'Cannot lock a project with no tasks',
+                                            );
+                                            return;
+                                        }
+                                        if (incompleteTasks.length > 0) {
+                                            toast.error(
+                                                `Cannot lock project: ${incompleteTasks.length} task${incompleteTasks.length > 1 ? 's are' : ' is'} not yet completed`,
+                                            );
+                                            return;
+                                        }
+                                    }
                                     const token = await getToken();
                                     if (!token) return;
                                     try {
@@ -1283,9 +1304,14 @@ export function ProjectDetailView({
                                             toast.success('Project locked');
                                         }
                                         onRefresh();
-                                    } catch {
+                                    } catch (err: unknown) {
+                                        const message =
+                                            err instanceof Error
+                                                ? err.message
+                                                : '';
                                         toast.error(
-                                            `Failed to ${isLocked ? 'unlock' : 'lock'} project`,
+                                            message ||
+                                                `Failed to ${isLocked ? 'unlock' : 'lock'} project`,
                                         );
                                     }
                                 }}
@@ -1316,7 +1342,16 @@ export function ProjectDetailView({
                     </div>
                 ) : (
                     <div className="flex flex-col h-full w-full max-w-full">
-                        {!isLoadingCustomFields && (
+                        {isLoadingCustomFields ? (
+                            <div className="flex-1 overflow-auto px-4 pb-4 pt-3 space-y-1.5">
+                                {[...Array(8)].map((_, i) => (
+                                    <Skeleton
+                                        key={i}
+                                        className="h-12 w-full rounded-md"
+                                    />
+                                ))}
+                            </div>
+                        ) : (
                             <div className="flex-1 overflow-hidden">
                                 <TaskList
                                     ref={taskListRef}

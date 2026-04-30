@@ -269,8 +269,9 @@ export default function WorkspaceDetailsPage() {
             await workspaceApi.deleteWorkspace(token, workspace.id);
             toast.success('Workspace deleted successfully');
             invalidateCached(cacheKey, 'workspaces');
+            triggerRefresh();
             setDeleteDialogOpen(false);
-            router.push('/workspaces');
+            router.push('/home');
         } catch (error) {
             console.error('Failed to delete workspace:', error);
             toast.error(
@@ -332,7 +333,7 @@ export default function WorkspaceDetailsPage() {
                 >
                     <div className="flex items-center gap-1.5 min-w-0">
                         <Link
-                            href="/workspaces"
+                            href="/home"
                             className="flex items-center gap-1.5 text-gray-500 hover:text-gray-900 transition-colors cursor-pointer shrink-0"
                         >
                             <ArrowLeft className="h-3.5 w-3.5" />
@@ -488,7 +489,7 @@ export default function WorkspaceDetailsPage() {
                 open={deleteDialogOpen}
                 onOpenChange={setDeleteDialogOpen}
                 title="Delete Workspace"
-                description='Are you sure you want to delete this workspace? All projects in this workspace will be moved to your "My Workspace". This action cannot be undone.'
+                description="Are you sure you want to delete this workspace? All projects in this workspace will be permanently deleted. This action cannot be undone."
                 confirmValue={workspace?.name ?? ''}
                 onConfirm={handleDeleteWorkspace}
                 isDeleting={isSubmitting}

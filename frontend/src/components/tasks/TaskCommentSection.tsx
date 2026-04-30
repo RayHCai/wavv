@@ -19,6 +19,7 @@ import {
     MoreHorizontal,
     RotateCcw,
     Check,
+    X,
     Edit2,
     Trash2,
     Paperclip,
@@ -634,8 +635,8 @@ function CommentBubble({
                 taskId,
                 comment.id,
             );
-            onUpdate();
         } catch {
+            // Re-fetch to restore the comment on failure
             onUpdate();
             toast.error('Failed to delete comment');
         }
@@ -687,6 +688,7 @@ function CommentBubble({
         }
     };
 
+    const isOptimistic = comment.id.startsWith('optimistic-');
     const commentContent = comment.comment || '';
     const relativeTime = formatRelativeTime(new Date(comment.createdAt));
 
@@ -718,18 +720,40 @@ function CommentBubble({
                 </div>
 
                 {isEditing ? (
-                    <RichCommentEditor
-                        ref={editRef}
-                        initialContent={comment.comment || ''}
-                        onContentChange={(html, empty) => {
-                            setEditContent(html);
-                            setIsEditEmpty(empty);
-                        }}
-                        onSubmit={handleSaveEdit}
-                        onCancel={() => setIsEditing(false)}
-                        showToolbar
-                        mentionableUsers={mentionableUsers}
-                    />
+                    <div>
+                        <RichCommentEditor
+                            ref={editRef}
+                            initialContent={comment.comment || ''}
+                            onContentChange={(html, empty) => {
+                                setEditContent(html);
+                                setIsEditEmpty(empty);
+                            }}
+                            onSubmit={handleSaveEdit}
+                            onCancel={() => setIsEditing(false)}
+                            showToolbar
+                            mentionableUsers={mentionableUsers}
+                        />
+                        <div className="flex items-center justify-end gap-1.5 mt-2">
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 px-2.5 text-xs text-muted-foreground"
+                                onClick={() => setIsEditing(false)}
+                            >
+                                <X className="h-3 w-3 mr-1" />
+                                Cancel
+                            </Button>
+                            <Button
+                                size="sm"
+                                className="h-7 px-2.5 text-xs"
+                                disabled={isEditEmpty}
+                                onClick={handleSaveEdit}
+                            >
+                                <Check className="h-3 w-3 mr-1" />
+                                Save
+                            </Button>
+                        </div>
+                    </div>
                 ) : (
                     <div
                         className="text-sm text-[#27272a] leading-relaxed wrap-break-word [&_b]:font-bold [&_strong]:font-bold [&_u]:underline [&_s]:line-through [&_strike]:line-through [&_img]:max-w-full [&_img]:rounded-md [&_img]:mt-1 [&_img]:block [&_img]:cursor-zoom-in [&_.mention]:text-[var(--accent-500)] [&_.mention]:font-medium [&_.mention]:bg-[var(--accent-500)]/5 [&_.mention]:px-1 [&_.mention]:rounded [&_.mention]:text-xs"
@@ -769,92 +793,96 @@ function CommentBubble({
                 )}
             </div>
 
-            {/* Hover action pill */}
-            <div
-                className={cn(
-                    'absolute right-0 top-0 z-10',
-                    'flex items-center gap-0.5 px-0.5 py-0.5',
-                    'bg-background border border-[#e4e4e7] rounded-md shadow-sm',
-                    'opacity-0 group-hover/bubble:opacity-100 transition-opacity duration-100',
-                )}
-            >
-                <Popover>
-                    <PopoverTrigger asChild>
+            {/* Hover action pill – hidden for optimistic (unsaved) comments */}
+            {!isOptimistic && (
+                <div
+                    className={cn(
+                        'absolute right-0 top-0 z-10',
+                        'flex items-center gap-0.5 px-0.5 py-0.5',
+                        'bg-background border border-[#e4e4e7] rounded-md shadow-sm',
+                        'opacity-0 group-hover/bubble:opacity-100 transition-opacity duration-100',
+                    )}
+                >
+                    <Popover>
+                        <PopoverTrigger asChild>
+                            <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-7 w-7 text-[#a1a1aa] hover:text-[#1a1a2e]"
+                                title="Add reaction"
+                            >
+                                <SmilePlus className="h-3.5 w-3.5" />
+                            </Button>
+                        </PopoverTrigger>
+                        <PopoverContent
+                            className="w-auto p-1"
+                            side="top"
+                            align="end"
+                        >
+                            <div className="flex gap-0.5">
+                                {[
+                                    '👍',
+                                    '👎',
+                                    '😄',
+                                    '🎉',
+                                    '😕',
+                                    '❤️',
+                                    '🚀',
+                                    '👀',
+                                ].map((emoji) => (
+                                    <button
+                                        key={emoji}
+                                        onClick={() => handleReaction(emoji)}
+                                        className="p-1.5 hover:bg-[#f4f4f5] rounded text-base leading-none transition-colors cursor-pointer"
+                                    >
+                                        {emoji}
+                                    </button>
+                                ))}
+                            </div>
+                        </PopoverContent>
+                    </Popover>
+
+                    {onResolve && (
                         <Button
                             variant="ghost"
                             size="icon"
-                            className="h-7 w-7 text-[#a1a1aa] hover:text-[#1a1a2e]"
-                            title="Add reaction"
+                            className="h-7 w-7 text-[#a1a1aa] hover:text-green-600"
+                            onClick={onResolve}
+                            title="Resolve thread"
                         >
-                            <SmilePlus className="h-3.5 w-3.5" />
+                            <CheckCircle2 className="h-3.5 w-3.5" />
                         </Button>
-                    </PopoverTrigger>
-                    <PopoverContent
-                        className="w-auto p-1"
-                        side="top"
-                        align="end"
-                    >
-                        <div className="flex gap-0.5">
-                            {[
-                                '👍',
-                                '👎',
-                                '😄',
-                                '🎉',
-                                '😕',
-                                '❤️',
-                                '🚀',
-                                '👀',
-                            ].map((emoji) => (
-                                <button
-                                    key={emoji}
-                                    onClick={() => handleReaction(emoji)}
-                                    className="p-1.5 hover:bg-[#f4f4f5] rounded text-base leading-none transition-colors cursor-pointer"
-                                >
-                                    {emoji}
-                                </button>
-                            ))}
-                        </div>
-                    </PopoverContent>
-                </Popover>
+                    )}
 
-                {onResolve && (
-                    <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-7 w-7 text-[#a1a1aa] hover:text-green-600"
-                        onClick={onResolve}
-                        title="Resolve thread"
-                    >
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                    </Button>
-                )}
-
-                <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                        <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-7 w-7 text-[#a1a1aa] hover:text-[#1a1a2e]"
-                        >
-                            <MoreHorizontal className="h-3.5 w-3.5" />
-                        </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="w-36">
-                        <DropdownMenuItem onClick={() => setIsEditing(true)}>
-                            <Edit2 className="h-3.5 w-3.5 mr-2" />
-                            Edit
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem
-                            className="text-destructive focus:text-destructive"
-                            onClick={handleDelete}
-                        >
-                            <Trash2 className="h-3.5 w-3.5 mr-2" />
-                            Delete
-                        </DropdownMenuItem>
-                    </DropdownMenuContent>
-                </DropdownMenu>
-            </div>
+                    <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                            <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-7 w-7 text-[#a1a1aa] hover:text-[#1a1a2e]"
+                            >
+                                <MoreHorizontal className="h-3.5 w-3.5" />
+                            </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-36">
+                            <DropdownMenuItem
+                                onClick={() => setIsEditing(true)}
+                            >
+                                <Edit2 className="h-3.5 w-3.5 mr-2" />
+                                Edit
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                                className="text-destructive focus:text-destructive"
+                                onClick={handleDelete}
+                            >
+                                <Trash2 className="h-3.5 w-3.5 mr-2" />
+                                Delete
+                            </DropdownMenuItem>
+                        </DropdownMenuContent>
+                    </DropdownMenu>
+                </div>
+            )}
         </div>
     );
 }
@@ -935,8 +963,8 @@ export function CommentThread({
                 taskId,
                 comment.id,
             );
-            onUpdate();
         } catch {
+            // Re-fetch to restore the comment on failure
             onUpdate();
             toast.error('Failed to delete comment');
         }
@@ -958,6 +986,7 @@ export function CommentThread({
         Record<string, string>
     >({});
 
+    const isOptimistic = comment.id.startsWith('optimistic-');
     const isResolved = comment.resolved;
     const replies = localReplies.filter((r) => !deletedReplyIds.has(r.id));
 
@@ -1102,11 +1131,31 @@ export function CommentThread({
                 toast.error('Authentication required');
                 return;
             }
-            await taskCommentApi.createComment(token, projectId, taskId, {
-                comment: content,
-                parentId: comment.id,
-            });
-            onUpdate();
+            const result = await taskCommentApi.createComment(
+                token,
+                projectId,
+                taskId,
+                { comment: content, parentId: comment.id },
+            );
+            // Swap optimistic reply with real server data
+            const server = result.data as any;
+            if (server?.id) {
+                setLocalReplies((prev) =>
+                    prev.map((r) =>
+                        r.id === optimisticId
+                            ? {
+                                  ...r,
+                                  id: server.id,
+                                  createdAt: server.createdAt || r.createdAt,
+                                  updatedAt: server.updatedAt || r.updatedAt,
+                                  user: server.createdBy || r.user,
+                              }
+                            : r,
+                    ),
+                );
+            } else {
+                onUpdate();
+            }
         } catch {
             setLocalReplies((prev) =>
                 prev.filter((r) => r.id !== optimisticId),
@@ -1169,18 +1218,46 @@ export function CommentThread({
                         {!isCollapsed && (
                             <>
                                 {isEditingRoot ? (
-                                    <RichCommentEditor
-                                        ref={editRootRef}
-                                        initialContent={comment.comment || ''}
-                                        onContentChange={(html, empty) => {
-                                            setEditRootContent(html);
-                                            setIsEditRootEmpty(empty);
-                                        }}
-                                        onSubmit={handleSaveRootEdit}
-                                        onCancel={() => setIsEditingRoot(false)}
-                                        showToolbar
-                                        mentionableUsers={mentionableUsers}
-                                    />
+                                    <div>
+                                        <RichCommentEditor
+                                            ref={editRootRef}
+                                            initialContent={
+                                                comment.comment || ''
+                                            }
+                                            onContentChange={(html, empty) => {
+                                                setEditRootContent(html);
+                                                setIsEditRootEmpty(empty);
+                                            }}
+                                            onSubmit={handleSaveRootEdit}
+                                            onCancel={() =>
+                                                setIsEditingRoot(false)
+                                            }
+                                            showToolbar
+                                            mentionableUsers={mentionableUsers}
+                                        />
+                                        <div className="flex items-center justify-end gap-1.5 mt-2">
+                                            <Button
+                                                variant="ghost"
+                                                size="sm"
+                                                className="h-7 px-2.5 text-xs text-muted-foreground"
+                                                onClick={() =>
+                                                    setIsEditingRoot(false)
+                                                }
+                                            >
+                                                <X className="h-3 w-3 mr-1" />
+                                                Cancel
+                                            </Button>
+                                            <Button
+                                                size="sm"
+                                                className="h-7 px-2.5 text-xs"
+                                                disabled={isEditRootEmpty}
+                                                onClick={handleSaveRootEdit}
+                                            >
+                                                <Check className="h-3 w-3 mr-1" />
+                                                Save
+                                            </Button>
+                                        </div>
+                                    </div>
                                 ) : (
                                     <div
                                         className="text-sm text-[#27272a] leading-relaxed wrap-break-word [&_b]:font-bold [&_strong]:font-bold [&_u]:underline [&_s]:line-through [&_strike]:line-through"
@@ -1247,7 +1324,7 @@ export function CommentThread({
                 </div>
 
                 {/* Hover actions for root comment – offset left of collapse button */}
-                {!isCollapsed && (
+                {!isCollapsed && !isOptimistic && (
                     <div
                         className={cn(
                             'absolute right-12 top-2 z-10',

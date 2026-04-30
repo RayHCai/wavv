@@ -45,7 +45,6 @@ import {
     useDroppable,
     DragOverlay,
     type DragEndEvent,
-    type DragStartEvent,
 } from '@dnd-kit/core';
 import {
     arrayMove,
@@ -68,7 +67,6 @@ import {
     ChevronRight,
     LayoutList,
     GripVertical,
-    FolderOpen,
     Search,
     Loader2,
     MessageSquare,
@@ -82,15 +80,15 @@ import { useSidebarRefresh } from '@/contexts/SidebarContext';
 import { useChatPanel } from '@/contexts/ChatPanelContext';
 import { useDocumentViewer } from '@/contexts/DocumentViewerContext';
 import {
-    workspaceApi,
-    projectApi,
     chatApi,
-    workspaceUrlSegment,
     getOwnerDisplayName,
-    type Workspace,
-    type Project,
     type ChatConversation,
+    type SidebarItem,
+    type SidebarProjectItem,
+    type SidebarWorkspaceItem,
+    type SidebarProject,
 } from '@/lib/api';
+import { sidebarApi } from '@/lib/api/sidebar';
 
 function SortableWorkspaceItem({
     id,
@@ -107,11 +105,17 @@ function SortableWorkspaceItem({
         transition,
         isDragging,
     } = useSortable({ id });
-    const style = {
+    const style: React.CSSProperties = {
         transform: CSS.Transform.toString(transform),
         transition,
-        opacity: isDragging ? 0.5 : 1,
         zIndex: isDragging ? 10 : undefined,
+        position: 'relative' as const,
+        ...(isDragging && {
+            scale: '1.02',
+            boxShadow: '0 2px 8px rgba(0,0,0,0.12)',
+            borderRadius: '6px',
+            background: 'var(--sidebar)',
+        }),
     };
     return (
         <div ref={setNodeRef} style={style} {...attributes} {...listeners}>
@@ -135,11 +139,17 @@ function SortableProjectItem({
         transition,
         isDragging,
     } = useSortable({ id });
-    const style = {
+    const style: React.CSSProperties = {
         transform: CSS.Transform.toString(transform),
         transition,
-        opacity: isDragging ? 0.5 : 1,
         zIndex: isDragging ? 10 : undefined,
+        position: 'relative' as const,
+        ...(isDragging && {
+            scale: '1.02',
+            boxShadow: '0 2px 8px rgba(0,0,0,0.12)',
+            borderRadius: '6px',
+            background: 'var(--sidebar)',
+        }),
     };
     return (
         <div ref={setNodeRef} style={style} {...attributes} {...listeners}>
@@ -148,7 +158,7 @@ function SortableProjectItem({
     );
 }
 
-/** Wrapper that makes a workspace's project list a droppable target for cross-workspace moves */
+/** Wrapper that makes a workspace's project list a droppable target for cross-container moves */
 function DroppableWorkspaceProjects({
     workspaceId,
     children,
@@ -157,7 +167,7 @@ function DroppableWorkspaceProjects({
     children: React.ReactNode;
 }) {
     const { setNodeRef, isOver } = useDroppable({
-        id: `workspace-drop-${workspaceId}`,
+        id: `drop-ws-${workspaceId}`,
         data: { workspaceId },
     });
     return (
@@ -185,39 +195,31 @@ export function AppSidebar() {
     const isGuest = dbUser?.organizationRole === 'GUEST';
     const organization = dbUser?.organization ?? null;
 
-    const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+    // ── Sidebar state ────────────────────────────────────────────────────
+    const [sidebarItems, setSidebarItems] = useState<SidebarItem[]>([]);
     const [loading, setLoading] = useState(true);
     const [expandedWorkspaces, setExpandedWorkspaces] = useState<Set<string>>(
         new Set(),
     );
-    const [workspaceProjects, setWorkspaceProjects] = useState<
-        Record<string, Project[]>
-    >({});
-    const [loadingProjects, setLoadingProjects] = useState<Set<string>>(
-        new Set(),
-    );
-    const [createProjectWorkspaceId, setCreateProjectWorkspaceId] = useState<
-        string | null
+    const [createProjectTarget, setCreateProjectTarget] = useState<
+        string | 'top-level' | null
     >(null);
-    const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
     const [conversations, setConversations] = useState<ChatConversation[]>([]);
     const [conversationsLoading, setConversationsLoading] = useState(true);
     const [deletingConversationId, setDeletingConversationId] = useState<
         string | null
     >(null);
 
-    const activeWorkspaceIdFromUrl = useMemo(() => {
-        if (!pathname?.startsWith('/workspaces/')) return null;
-        const urlSegment = pathname.split('/')[2];
-        if (!urlSegment) return null;
-        return (
-            workspaces.find(
-                (ws) =>
-                    ws.id === urlSegment ||
-                    (urlSegment === 'my-workspace' && ws.isPersonal),
-            )?.id ?? null
-        );
-    }, [pathname, workspaces]);
+    // ── Sortable IDs for top-level items ────────────────────────────────
+    const topLevelIds = useMemo(
+        () =>
+            sidebarItems.map((item) =>
+                item.type === 'workspace'
+                    ? `ws-${item.workspace.id}`
+                    : `tp-${item.workspaceProjectId}`,
+            ),
+        [sidebarItems],
+    );
 
     const sensors = useSensors(
         useSensor(PointerSensor, {
@@ -228,50 +230,32 @@ export function AppSidebar() {
         }),
     );
 
-    const myWorkspaces = useMemo(
-        () =>
-            workspaces.filter((w) => w.accessType === 'owned' || !w.accessType),
-        [workspaces],
-    );
-    const sharedWorkspaces = useMemo(
-        () =>
-            workspaces.filter(
-                (w) => w.accessType === 'member' || w.accessType === 'shell',
-            ),
-        [workspaces],
-    );
-
+    // ── Fetch sidebar data ──────────────────────────────────────────────
     useEffect(() => {
         const fetchData = async () => {
             try {
                 const token = await getTokenRef.current();
                 if (!token) return;
 
-                const workspacesResponse =
-                    await workspaceApi.getWorkspaces(token);
-                const fetched = workspacesResponse.data || [];
-                setWorkspaces(fetched);
+                const response = await sidebarApi.getItems(token);
+                const items = response.data || [];
+                setSidebarItems(items);
 
-                const projectsMap: Record<string, Project[]> = {};
-                for (const ws of fetched) {
-                    if (ws.workspaceProjects?.length) {
-                        projectsMap[ws.id] = ws.workspaceProjects
-                            .sort((a, b) => a.order - b.order)
-                            .map((wp) => wp.project);
+                // Auto-expand workspace if URL matches
+                for (const item of items) {
+                    if (
+                        item.type === 'workspace' &&
+                        pathname?.includes(`/workspaces/${item.workspace.id}`)
+                    ) {
+                        setExpandedWorkspaces((prev) => {
+                            const next = new Set(prev);
+                            next.add(item.workspace.id);
+                            return next;
+                        });
                     }
                 }
-                setWorkspaceProjects(projectsMap);
-
-                const activeWorkspaceId = fetched.find((ws) =>
-                    pathname?.includes(
-                        `/workspaces/${workspaceUrlSegment(ws)}`,
-                    ),
-                )?.id;
-                if (activeWorkspaceId) {
-                    setExpandedWorkspaces(new Set([activeWorkspaceId]));
-                }
             } catch (error) {
-                console.error('Failed to fetch workspaces:', error);
+                console.error('Failed to fetch sidebar:', error);
             } finally {
                 setLoading(false);
             }
@@ -280,6 +264,7 @@ export function AppSidebar() {
         fetchData();
     }, [refreshTrigger]);
 
+    // ── Chat panel ──────────────────────────────────────────────────────
     const {
         openChat,
         isOpen: isChatOpen,
@@ -337,204 +322,229 @@ export function AppSidebar() {
         return firstPrompt ?? 'Untitled conversation';
     };
 
-    const handleWorkspaceClick = (ws: Workspace) =>
-        router.push(`/workspaces/${workspaceUrlSegment(ws)}`);
+    // ── Workspace helpers ───────────────────────────────────────────────
+    const handleWorkspaceClick = (workspaceId: string) =>
+        router.push(`/workspaces/${workspaceId}`);
 
-    const handleToggleWorkspace = async (workspaceId: string) => {
-        const isExpanded = expandedWorkspaces.has(workspaceId);
+    const handleToggleWorkspace = (workspaceId: string) => {
         setExpandedWorkspaces((prev) => {
             const next = new Set(prev);
-            if (isExpanded) {
-                next.delete(workspaceId);
-            } else {
-                next.add(workspaceId);
-            }
+            if (next.has(workspaceId)) next.delete(workspaceId);
+            else next.add(workspaceId);
             return next;
         });
-
-        if (!isExpanded && !workspaceProjects[workspaceId]) {
-            setLoadingProjects((prev) => new Set(prev).add(workspaceId));
-            try {
-                const token = await getTokenRef.current();
-                if (!token) return;
-                const res = await workspaceApi.getWorkspace(token, workspaceId);
-                const ws = res.data;
-                if (ws?.workspaceProjects?.length) {
-                    setWorkspaceProjects((prev) => ({
-                        ...prev,
-                        [workspaceId]: ws
-                            .workspaceProjects!.sort(
-                                (a, b) => a.order - b.order,
-                            )
-                            .map((wp) => wp.project),
-                    }));
-                } else {
-                    setWorkspaceProjects((prev) => ({
-                        ...prev,
-                        [workspaceId]: [],
-                    }));
-                }
-            } catch {
-                // silently fail
-            } finally {
-                setLoadingProjects((prev) => {
-                    const next = new Set(prev);
-                    next.delete(workspaceId);
-                    return next;
-                });
-            }
-        }
     };
 
-    const handleWorkspaceDragEnd = useCallback(
+    // ── Drag-and-drop ───────────────────────────────────────────────────
+    const handleDragEnd = useCallback(
         async (event: DragEndEvent) => {
             const { active, over } = event;
             if (!over || active.id === over.id) return;
-            let newOrder: typeof workspaces = [];
-            setWorkspaces((prev) => {
-                const oldIndex = prev.findIndex((w) => w.id === active.id);
-                const newIndex = prev.findIndex((w) => w.id === over.id);
-                newOrder = arrayMove(prev, oldIndex, newIndex);
-                return newOrder;
-            });
-            try {
-                const token = await getTokenRef.current();
-                if (!token) return;
-                await Promise.all(
-                    newOrder.map((w, idx) =>
-                        workspaceApi.updateWorkspace(token, w.id, {
-                            order: idx,
-                        }),
-                    ),
-                );
-            } catch {
-                // silent
-            }
-        },
-        [getTokenRef],
-    );
 
-    const projectToWorkspace = useCallback((): Record<string, string> => {
-        const map: Record<string, string> = {};
-        for (const [wsId, projects] of Object.entries(workspaceProjects)) {
-            for (const p of projects) {
-                map[p.id] = wsId;
-            }
-        }
-        return map;
-    }, [workspaceProjects]);
+            const aid = active.id as string;
+            const oid = over.id as string;
 
-    const handleProjectDragStart = useCallback((event: DragStartEvent) => {
-        setActiveProjectId(event.active.id as string);
-    }, []);
+            const isTopLevelActive =
+                aid.startsWith('ws-') || aid.startsWith('tp-');
+            const isTopLevelOver =
+                oid.startsWith('ws-') || oid.startsWith('tp-');
+            const isWsProjectActive = aid.startsWith('wp-');
+            const isWsProjectOver = oid.startsWith('wp-');
+            const isWsDropTarget = oid.startsWith('drop-ws-');
 
-    const handleProjectDragEnd = useCallback(
-        async (event: DragEndEvent) => {
-            setActiveProjectId(null);
-            const { active, over } = event;
-            if (!over) return;
-
-            const activeId = active.id as string;
-            const overId = over.id as string;
-            const lookup = projectToWorkspace();
-            const sourceWsId = lookup[activeId];
-
-            let targetWsId: string | undefined;
-            if (overId.startsWith('workspace-drop-')) {
-                targetWsId = over.data?.current?.workspaceId as
-                    | string
-                    | undefined;
-            } else {
-                targetWsId = lookup[overId];
-            }
-
-            if (!sourceWsId) return;
-            if (!targetWsId) targetWsId = sourceWsId;
-
-            if (sourceWsId === targetWsId) {
-                if (activeId === overId) return;
-                let newOrder: Project[] = [];
-                setWorkspaceProjects((prev) => {
-                    const projects = prev[sourceWsId] ?? [];
-                    const oldIndex = projects.findIndex(
-                        (p) => p.id === activeId,
-                    );
-                    const newIndex = projects.findIndex((p) => p.id === overId);
-                    if (oldIndex === -1 || newIndex === -1) return prev;
-                    newOrder = arrayMove(projects, oldIndex, newIndex);
-                    return { ...prev, [sourceWsId]: newOrder };
+            // ── Case 1: Top-level reorder ──
+            if (isTopLevelActive && isTopLevelOver) {
+                let newItems: SidebarItem[] = [];
+                setSidebarItems((prev) => {
+                    const oldIdx = topLevelIds.indexOf(aid);
+                    const newIdx = topLevelIds.indexOf(oid);
+                    if (oldIdx === -1 || newIdx === -1) return prev;
+                    newItems = arrayMove(prev, oldIdx, newIdx);
+                    return newItems;
                 });
+                try {
+                    const token = await getTokenRef.current();
+                    if (!token || !newItems.length) return;
+                    await sidebarApi.reorderTopLevel(
+                        token,
+                        newItems.map((item, idx) => ({
+                            type: item.type,
+                            id:
+                                item.type === 'workspace'
+                                    ? item.workspace.id
+                                    : item.workspaceProjectId,
+                            order: idx,
+                        })),
+                    );
+                } catch {
+                    /* silent */
+                }
+                return;
+            }
+
+            // ── Case 2: Within-workspace reorder ──
+            if (isWsProjectActive && isWsProjectOver) {
+                const activeWpId = aid.slice(3);
+                const overWpId = oid.slice(3);
+
+                let wsId: string | null = null;
+                for (const item of sidebarItems) {
+                    if (item.type !== 'workspace') continue;
+                    const hasA = item.workspace.projects.some(
+                        (p) => p.workspaceProjectId === activeWpId,
+                    );
+                    const hasO = item.workspace.projects.some(
+                        (p) => p.workspaceProjectId === overWpId,
+                    );
+                    if (hasA && hasO) {
+                        wsId = item.workspace.id;
+                        break;
+                    }
+                }
+
+                if (wsId) {
+                    const targetWsId = wsId;
+                    let newProjects: SidebarProject[] = [];
+                    setSidebarItems((prev) =>
+                        prev.map((item) => {
+                            if (
+                                item.type !== 'workspace' ||
+                                item.workspace.id !== targetWsId
+                            )
+                                return item;
+                            const projs = item.workspace.projects;
+                            const oi = projs.findIndex(
+                                (p) => p.workspaceProjectId === activeWpId,
+                            );
+                            const ni = projs.findIndex(
+                                (p) => p.workspaceProjectId === overWpId,
+                            );
+                            if (oi === -1 || ni === -1) return item;
+                            newProjects = arrayMove(projs, oi, ni);
+                            return {
+                                ...item,
+                                workspace: {
+                                    ...item.workspace,
+                                    projects: newProjects,
+                                },
+                            };
+                        }),
+                    );
+                    try {
+                        const token = await getTokenRef.current();
+                        if (!token || !newProjects.length) return;
+                        await sidebarApi.reorderWorkspaceProjects(
+                            token,
+                            targetWsId,
+                            newProjects.map((p, idx) => ({
+                                projectId: p.project.id,
+                                order: idx,
+                            })),
+                        );
+                    } catch {
+                        /* silent */
+                    }
+                    return;
+                }
+            }
+
+            // ── Case 3: Cross-container move — project dropped into a workspace ──
+            if ((isTopLevelActive || isWsProjectActive) && isWsDropTarget) {
+                const targetWsId = oid.slice(8); // 'drop-ws-'.length = 8
+                let projectId: string | null = null;
+                let sourceWsId: string | null = null;
+
+                if (aid.startsWith('tp-')) {
+                    const wpId = aid.slice(3);
+                    const item = sidebarItems.find(
+                        (i) =>
+                            i.type === 'project' &&
+                            i.workspaceProjectId === wpId,
+                    ) as SidebarProjectItem | undefined;
+                    projectId = item?.project.id ?? null;
+                    sourceWsId = null;
+                } else if (aid.startsWith('wp-')) {
+                    const wpId = aid.slice(3);
+                    for (const item of sidebarItems) {
+                        if (item.type !== 'workspace') continue;
+                        const proj = item.workspace.projects.find(
+                            (p) => p.workspaceProjectId === wpId,
+                        );
+                        if (proj) {
+                            sourceWsId = item.workspace.id;
+                            projectId = proj.project.id;
+                            break;
+                        }
+                    }
+                }
+
+                if (!projectId || sourceWsId === targetWsId) return;
+
                 try {
                     const token = await getTokenRef.current();
                     if (!token) return;
-                    await Promise.all(
-                        newOrder.map((p, idx) =>
-                            projectApi.updateProject(token, p.id, {
-                                order: idx,
-                            }),
-                        ),
+                    const wsItem = sidebarItems.find(
+                        (i) =>
+                            i.type === 'workspace' &&
+                            i.workspace.id === targetWsId,
+                    ) as SidebarWorkspaceItem | undefined;
+                    const targetOrder = wsItem?.workspace.projects.length ?? 0;
+                    await sidebarApi.moveProject(
+                        token,
+                        projectId,
+                        sourceWsId,
+                        targetWsId,
+                        targetOrder,
                     );
+                    const response = await sidebarApi.getItems(token);
+                    setSidebarItems(response.data || []);
                 } catch {
-                    // silent
+                    /* silent */
                 }
-            } else {
-                let movedProject: Project | undefined;
-                let targetProjects: Project[] = [];
-                setWorkspaceProjects((prev) => {
-                    const sourceProjects = prev[sourceWsId] ?? [];
-                    movedProject = sourceProjects.find(
-                        (p) => p.id === activeId,
-                    );
-                    if (!movedProject) return prev;
+                return;
+            }
 
-                    const newSource = sourceProjects.filter(
-                        (p) => p.id !== activeId,
-                    );
-                    const existingTarget = prev[targetWsId!] ?? [];
+            // ── Case 4: Workspace project moved to top-level ──
+            if (isWsProjectActive && isTopLevelOver) {
+                const wpId = aid.slice(3);
+                let projectId: string | null = null;
+                let sourceWsId: string | null = null;
 
-                    let insertIdx = existingTarget.length;
-                    if (!overId.startsWith('workspace-drop-')) {
-                        const overIdx = existingTarget.findIndex(
-                            (p) => p.id === overId,
-                        );
-                        if (overIdx !== -1) insertIdx = overIdx;
+                for (const item of sidebarItems) {
+                    if (item.type !== 'workspace') continue;
+                    const proj = item.workspace.projects.find(
+                        (p) => p.workspaceProjectId === wpId,
+                    );
+                    if (proj) {
+                        sourceWsId = item.workspace.id;
+                        projectId = proj.project.id;
+                        break;
                     }
+                }
 
-                    const updatedProject = { ...movedProject! };
-                    targetProjects = [
-                        ...existingTarget.slice(0, insertIdx),
-                        updatedProject,
-                        ...existingTarget.slice(insertIdx),
-                    ];
-
-                    return {
-                        ...prev,
-                        [sourceWsId]: newSource,
-                        [targetWsId!]: targetProjects,
-                    };
-                });
+                if (!projectId || !sourceWsId) return;
 
                 try {
                     const token = await getTokenRef.current();
-                    if (!token || !movedProject) return;
-                    await workspaceApi.removeProjectFromWorkspace(
+                    if (!token) return;
+                    await sidebarApi.moveProject(
                         token,
+                        projectId,
                         sourceWsId,
-                        activeId,
+                        null,
+                        sidebarItems.length,
                     );
-                    await workspaceApi.addProjectToWorkspace(
-                        token,
-                        targetWsId!,
-                        activeId,
-                    );
+                    const response = await sidebarApi.getItems(token);
+                    setSidebarItems(response.data || []);
                 } catch {
-                    // silent
+                    /* silent */
                 }
             }
         },
-        [getTokenRef, projectToWorkspace],
+        [sidebarItems, topLevelIds, getTokenRef],
     );
 
+    // ── Navigation ──────────────────────────────────────────────────────
     const handleHomeClick = () => router.push('/home');
     const handleSignOut = async () => {
         await signOut();
@@ -589,66 +599,35 @@ export function AppSidebar() {
     ];
 
     /* ------------------------------------------------------------------ */
-    /*  Render a single workspace row                                      */
+    /*  Render a workspace sidebar item                                    */
     /* ------------------------------------------------------------------ */
 
-    const renderWorkspaceItem = (workspace: Workspace) => {
-        const isExpanded = expandedWorkspaces.has(workspace.id);
-        const isWorkspaceActive = activeWorkspaceIdFromUrl === workspace.id;
-        const projects = workspaceProjects[workspace.id] ?? [];
-        const isLoadingProj = loadingProjects.has(workspace.id);
-        const canReorder =
-            workspace.accessType === 'owned' || !workspace.accessType;
-        const canModify = workspace.accessType !== 'shell';
-        const WorkspaceWrapper = canReorder
-            ? SortableWorkspaceItem
-            : ({
-                  children,
-              }: {
-                  id: string;
-                  children: (isDragging: boolean) => React.ReactNode;
-              }) => <div>{children(false)}</div>;
+    const renderWorkspaceItem = (wsItem: SidebarWorkspaceItem) => {
+        const ws = wsItem.workspace;
+        const isExpanded = expandedWorkspaces.has(ws.id);
+        const isWorkspaceActive = pathname?.includes(`/workspaces/${ws.id}`);
+        const projects = ws.projects;
+
         return (
-            <WorkspaceWrapper key={workspace.id} id={workspace.id}>
+            <SortableWorkspaceItem key={`ws-${ws.id}`} id={`ws-${ws.id}`}>
                 {() => (
                     <>
                         <SidebarMenuItem>
-                            <div
-                                className={`flex items-center gap-0 group/ws ${canReorder ? 'cursor-grab active:cursor-grabbing' : ''}`}
-                            >
-                                {canReorder && (
-                                    <div className="shrink-0 h-7 w-4 flex items-center justify-center opacity-0 group-hover/ws:opacity-100 transition-opacity text-[#9C9C95]">
-                                        <GripVertical className="h-3 w-3" />
-                                    </div>
-                                )}
+                            <div className="flex items-center gap-0 group/ws cursor-grab active:cursor-grabbing">
+                                <div className="shrink-0 h-7 w-4 flex items-center justify-center opacity-0 group-hover/ws:opacity-100 transition-opacity text-[#9C9C95]">
+                                    <GripVertical className="h-3 w-3" />
+                                </div>
                                 <SidebarMenuButton
-                                    onClick={() =>
-                                        handleWorkspaceClick(workspace)
-                                    }
-                                    isActive={isWorkspaceActive}
+                                    onClick={() => handleWorkspaceClick(ws.id)}
+                                    isActive={!!isWorkspaceActive}
                                     className="flex-1 min-w-0"
                                 >
-                                    {workspace.accessType === 'shell' ? (
-                                        <FolderOpen />
-                                    ) : (
-                                        <Folder />
-                                    )}
-                                    <div className="flex flex-col min-w-0">
-                                        <span className="truncate tracking-tight leading-tight">
-                                            {workspace.name}
-                                        </span>
-                                        {workspace.accessType &&
-                                            workspace.accessType !== 'owned' &&
-                                            workspace.owner && (
-                                                <span className="text-[10px] text-sidebar-foreground/40 truncate leading-tight">
-                                                    {getOwnerDisplayName(
-                                                        workspace.owner,
-                                                    )}
-                                                </span>
-                                            )}
-                                    </div>
+                                    <Folder />
+                                    <span className="truncate tracking-tight leading-tight">
+                                        {ws.name}
+                                    </span>
                                 </SidebarMenuButton>
-                                {!isGuest && canModify && (
+                                {!isGuest && (
                                     <DropdownMenu>
                                         <DropdownMenuTrigger asChild>
                                             <button
@@ -668,8 +647,8 @@ export function AppSidebar() {
                                         >
                                             <DropdownMenuItem
                                                 onClick={() =>
-                                                    setCreateProjectWorkspaceId(
-                                                        workspace.id,
+                                                    setCreateProjectTarget(
+                                                        ws.id,
                                                     )
                                                 }
                                             >
@@ -688,9 +667,7 @@ export function AppSidebar() {
                                     </DropdownMenu>
                                 )}
                                 <button
-                                    onClick={() =>
-                                        handleToggleWorkspace(workspace.id)
-                                    }
+                                    onClick={() => handleToggleWorkspace(ws.id)}
                                     className="shrink-0 h-7 w-6 flex items-center justify-center rounded-sm hover:bg-black/[0.035] transition-colors mr-0.5"
                                     title={
                                         isExpanded
@@ -707,82 +684,72 @@ export function AppSidebar() {
 
                         {isExpanded && (
                             <>
-                                {isLoadingProj ? (
-                                    [1, 2].map((i) => (
-                                        <SidebarMenuItem key={i}>
-                                            <div className="flex items-center gap-1 pl-9 pr-2 py-1.5">
-                                                <Skeleton className="h-3 w-3 rounded-sm shrink-0" />
-                                                <Skeleton className="h-3 flex-1 rounded-sm" />
-                                            </div>
-                                        </SidebarMenuItem>
-                                    ))
-                                ) : projects.length > 0 ? (
+                                {projects.length > 0 ? (
                                     <DroppableWorkspaceProjects
-                                        workspaceId={workspace.id}
+                                        workspaceId={ws.id}
                                     >
                                         <SortableContext
-                                            items={projects.map((p) => p.id)}
+                                            items={projects.map(
+                                                (p) =>
+                                                    `wp-${p.workspaceProjectId}`,
+                                            )}
                                             strategy={
                                                 verticalListSortingStrategy
                                             }
                                         >
-                                            {projects.map((project) => {
-                                                const ProjectWrapper = canModify
-                                                    ? SortableProjectItem
-                                                    : ({
-                                                          children,
-                                                      }: {
-                                                          id: string;
-                                                          children: (
-                                                              isDragging: boolean,
-                                                          ) => React.ReactNode;
-                                                      }) => (
-                                                          <div>
-                                                              {children(false)}
-                                                          </div>
-                                                      );
-                                                return (
-                                                    <ProjectWrapper
-                                                        key={project.id}
-                                                        id={project.id}
-                                                    >
-                                                        {() => (
-                                                            <SidebarMenuItem>
-                                                                <div
-                                                                    className={`flex items-center group/proj ${canModify ? 'cursor-grab active:cursor-grabbing' : ''}`}
+                                            {projects.map((sp) => (
+                                                <SortableProjectItem
+                                                    key={`wp-${sp.workspaceProjectId}`}
+                                                    id={`wp-${sp.workspaceProjectId}`}
+                                                >
+                                                    {() => (
+                                                        <SidebarMenuItem>
+                                                            <div className="flex items-center group/proj cursor-grab active:cursor-grabbing">
+                                                                <div className="shrink-0 h-7 w-4 flex items-center justify-center opacity-0 group-hover/proj:opacity-100 transition-opacity text-[#9C9C95]">
+                                                                    <GripVertical className="h-3 w-3" />
+                                                                </div>
+                                                                <SidebarMenuButton
+                                                                    onClick={() =>
+                                                                        router.push(
+                                                                            `/projects/${sp.project.slug ?? sp.project.id}`,
+                                                                        )
+                                                                    }
+                                                                    size="sm"
+                                                                    className="pl-5 flex-1"
                                                                 >
-                                                                    {canModify && (
-                                                                        <div className="shrink-0 h-7 w-4 flex items-center justify-center opacity-0 group-hover/proj:opacity-100 transition-opacity text-[#9C9C95]">
-                                                                            <GripVertical className="h-3 w-3" />
-                                                                        </div>
-                                                                    )}
-                                                                    <SidebarMenuButton
-                                                                        onClick={() =>
-                                                                            router.push(
-                                                                                `/projects/${project.slug ?? project.id}`,
-                                                                            )
-                                                                        }
-                                                                        size="sm"
-                                                                        className="pl-5 flex-1"
-                                                                    >
-                                                                        <LayoutList />
+                                                                    <LayoutList />
+                                                                    <div className="flex flex-col min-w-0">
                                                                         <span className="truncate">
                                                                             {
-                                                                                project.name
+                                                                                sp
+                                                                                    .project
+                                                                                    .name
                                                                             }
                                                                         </span>
-                                                                    </SidebarMenuButton>
-                                                                </div>
-                                                            </SidebarMenuItem>
-                                                        )}
-                                                    </ProjectWrapper>
-                                                );
-                                            })}
+                                                                        {sp.isShared &&
+                                                                            sp
+                                                                                .project
+                                                                                .createdBy && (
+                                                                                <span className="text-[10px] text-sidebar-foreground/40 truncate leading-tight">
+                                                                                    {getOwnerDisplayName(
+                                                                                        sp
+                                                                                            .project
+                                                                                            .createdBy,
+                                                                                    )}
+                                                                                </span>
+                                                                            )}
+                                                                    </div>
+                                                                </SidebarMenuButton>
+                                                            </div>
+                                                        </SidebarMenuItem>
+                                                    )}
+                                                </SortableProjectItem>
+                                            ))}
                                         </SortableContext>
                                     </DroppableWorkspaceProjects>
                                 ) : (
                                     <DroppableWorkspaceProjects
-                                        workspaceId={workspace.id}
+                                        workspaceId={ws.id}
                                     >
                                         <SidebarMenuItem>
                                             <div className="pl-9 py-1 text-[11px] text-[#9C9C95] italic">
@@ -791,7 +758,7 @@ export function AppSidebar() {
                                         </SidebarMenuItem>
                                     </DroppableWorkspaceProjects>
                                 )}
-                                {!isGuest && canModify && (
+                                {!isGuest && (
                                     <SidebarMenuItem>
                                         <DropdownMenu>
                                             <DropdownMenuTrigger asChild>
@@ -807,8 +774,8 @@ export function AppSidebar() {
                                             >
                                                 <DropdownMenuItem
                                                     onClick={() =>
-                                                        setCreateProjectWorkspaceId(
-                                                            workspace.id,
+                                                        setCreateProjectTarget(
+                                                            ws.id,
                                                         )
                                                     }
                                                 >
@@ -833,7 +800,58 @@ export function AppSidebar() {
                         )}
                     </>
                 )}
-            </WorkspaceWrapper>
+            </SortableWorkspaceItem>
+        );
+    };
+
+    /* ------------------------------------------------------------------ */
+    /*  Render a top-level project sidebar item                            */
+    /* ------------------------------------------------------------------ */
+
+    const renderProjectItem = (projItem: SidebarProjectItem) => {
+        const project = projItem.project;
+        const isActive = pathname?.includes(
+            `/projects/${project.slug ?? project.id}`,
+        );
+
+        return (
+            <SortableProjectItem
+                key={`tp-${projItem.workspaceProjectId}`}
+                id={`tp-${projItem.workspaceProjectId}`}
+            >
+                {() => (
+                    <SidebarMenuItem>
+                        <div className="flex items-center group/proj cursor-grab active:cursor-grabbing">
+                            <div className="shrink-0 h-7 w-4 flex items-center justify-center opacity-0 group-hover/proj:opacity-100 transition-opacity text-[#9C9C95]">
+                                <GripVertical className="h-3 w-3" />
+                            </div>
+                            <SidebarMenuButton
+                                onClick={() =>
+                                    router.push(
+                                        `/projects/${project.slug ?? project.id}`,
+                                    )
+                                }
+                                isActive={!!isActive}
+                                className="flex-1 min-w-0"
+                            >
+                                <LayoutList />
+                                <div className="flex flex-col min-w-0">
+                                    <span className="truncate tracking-tight leading-tight">
+                                        {project.name}
+                                    </span>
+                                    {projItem.isShared && project.createdBy && (
+                                        <span className="text-[10px] text-sidebar-foreground/40 truncate leading-tight">
+                                            {getOwnerDisplayName(
+                                                project.createdBy,
+                                            )}
+                                        </span>
+                                    )}
+                                </div>
+                            </SidebarMenuButton>
+                        </div>
+                    </SidebarMenuItem>
+                )}
+            </SortableProjectItem>
         );
     };
 
@@ -900,18 +918,18 @@ export function AppSidebar() {
                     </SidebarGroupContent>
                 </SidebarGroup>
 
-                {/* ── Workspaces/Chats icon shortcut (collapsed mode only) ── */}
+                {/* ── Projects/Chats icon shortcut (collapsed mode only) ── */}
                 <SidebarGroup className="hidden group-data-[collapsible=icon]:block px-0.5 mt-2">
                     <SidebarGroupContent>
                         <SidebarMenu>
                             <SidebarMenuItem>
                                 <SidebarMenuButton
-                                    onClick={() => router.push('/workspaces')}
-                                    tooltip="Workspaces"
+                                    onClick={() => router.push('/home')}
+                                    tooltip="Projects"
                                     className="group-data-[collapsible=icon]:mx-auto"
                                 >
-                                    <Folder />
-                                    <span>Workspaces</span>
+                                    <LayoutList />
+                                    <span>Projects</span>
                                 </SidebarMenuButton>
                             </SidebarMenuItem>
                             <SidebarMenuItem>
@@ -927,15 +945,29 @@ export function AppSidebar() {
                         </SidebarMenu>
                     </SidebarGroupContent>
                 </SidebarGroup>
-                {/* ── Workspaces (expanded mode) ── */}
+
+                {/* ── Projects (unified sidebar — expanded mode) ── */}
                 <SidebarGroup className="group-data-[collapsible=icon]:hidden px-3 mt-2">
                     <SidebarGroupLabel>
-                        <button
-                            onClick={() => router.push('/workspaces')}
-                            className="hover:text-[#5A5A56] transition-colors text-[inherit] uppercase tracking-[inherit] font-[inherit]"
-                        >
-                            Workspaces
-                        </button>
+                        <div className="flex items-center justify-between w-full">
+                            <button
+                                onClick={() => router.push('/home')}
+                                className="hover:text-[#5A5A56] transition-colors text-[inherit] uppercase tracking-[inherit] font-[inherit]"
+                            >
+                                Projects
+                            </button>
+                            {!isGuest && (
+                                <button
+                                    onClick={() =>
+                                        setCreateProjectTarget('top-level')
+                                    }
+                                    title="New project"
+                                    className="h-5 w-5 flex items-center justify-center rounded-sm hover:bg-black/[0.035] text-[#9C9C95] hover:text-[#5A5A56] transition-colors"
+                                >
+                                    <Plus className="h-3 w-3" />
+                                </button>
+                            )}
+                        </div>
                     </SidebarGroupLabel>
                     <SidebarGroupContent>
                         <SidebarMenu>
@@ -948,81 +980,29 @@ export function AppSidebar() {
                                         </div>
                                     </SidebarMenuItem>
                                 ))
-                            ) : myWorkspaces.length > 0 ||
-                              sharedWorkspaces.length > 0 ? (
+                            ) : sidebarItems.length > 0 ? (
                                 <DndContext
                                     sensors={sensors}
                                     collisionDetection={closestCenter}
-                                    onDragStart={handleProjectDragStart}
-                                    onDragEnd={(e) => {
-                                        const activeId = e.active.id as string;
-                                        const isWorkspaceDrag =
-                                            myWorkspaces.some(
-                                                (w) => w.id === activeId,
-                                            );
-                                        if (isWorkspaceDrag) {
-                                            handleWorkspaceDragEnd(e);
-                                        } else {
-                                            handleProjectDragEnd(e);
-                                        }
-                                    }}
+                                    onDragEnd={handleDragEnd}
                                 >
-                                    {myWorkspaces.length > 0 && (
-                                        <SortableContext
-                                            items={myWorkspaces.map(
-                                                (w) => w.id,
-                                            )}
-                                            strategy={
-                                                verticalListSortingStrategy
-                                            }
-                                        >
-                                            {myWorkspaces.map(
-                                                renderWorkspaceItem,
-                                            )}
-                                        </SortableContext>
-                                    )}
+                                    <SortableContext
+                                        items={topLevelIds}
+                                        strategy={verticalListSortingStrategy}
+                                    >
+                                        {sidebarItems.map((item) =>
+                                            item.type === 'workspace'
+                                                ? renderWorkspaceItem(item)
+                                                : renderProjectItem(item),
+                                        )}
+                                    </SortableContext>
 
-                                    {sharedWorkspaces.length > 0 && (
-                                        <>
-                                            <li className="mt-3.5 mb-1 px-2.5 list-none">
-                                                <span className="text-[11px] font-normal text-[#9C9C95] uppercase tracking-[0.06em]">
-                                                    Shared
-                                                </span>
-                                            </li>
-                                            {sharedWorkspaces.map(
-                                                renderWorkspaceItem,
-                                            )}
-                                        </>
-                                    )}
-
-                                    <DragOverlay>
-                                        {activeProjectId
-                                            ? (() => {
-                                                  const proj = Object.values(
-                                                      workspaceProjects,
-                                                  )
-                                                      .flat()
-                                                      .find(
-                                                          (p) =>
-                                                              p.id ===
-                                                              activeProjectId,
-                                                      );
-                                                  return proj ? (
-                                                      <div className="flex items-center gap-1 pl-5 py-1 text-[9px] bg-sidebar rounded-sm shadow-md border border-sidebar-border px-2">
-                                                          <LayoutList className="h-3 w-3 shrink-0 text-sidebar-foreground/30" />
-                                                          <span className="truncate tracking-tight text-sidebar-foreground">
-                                                              {proj.name}
-                                                          </span>
-                                                      </div>
-                                                  ) : null;
-                                              })()
-                                            : null}
-                                    </DragOverlay>
+                                    <DragOverlay dropAnimation={null} />
                                 </DndContext>
                             ) : (
                                 <Empty
-                                    icon={<Folder className="h-5 w-5" />}
-                                    title="No workspaces"
+                                    icon={<LayoutList className="h-5 w-5" />}
+                                    title="No projects"
                                     className="py-6"
                                 />
                             )}
@@ -1084,7 +1064,7 @@ export function AppSidebar() {
                                                 <span className="truncate">
                                                     {label.length > 32
                                                         ? label.slice(0, 32) +
-                                                          '…'
+                                                          '...'
                                                         : label}
                                                 </span>
                                                 <div
@@ -1135,7 +1115,7 @@ export function AppSidebar() {
                     </SidebarGroupContent>
                 </SidebarGroup>
 
-                {/* ── Workspace settings section ── */}
+                {/* ── Settings section ── */}
                 <SidebarGroup className="px-3 mt-auto group-data-[collapsible=icon]:px-0.5">
                     <SidebarGroupLabel className="group-data-[collapsible=icon]:hidden">
                         Admin
@@ -1215,39 +1195,34 @@ export function AppSidebar() {
             </SidebarFooter>
 
             {/* Create Project Dialog */}
-            {createProjectWorkspaceId && (
+            {createProjectTarget && (
                 <CreateProjectDialog
-                    open={!!createProjectWorkspaceId}
+                    open={!!createProjectTarget}
                     onOpenChange={(open) => {
-                        if (!open) setCreateProjectWorkspaceId(null);
+                        if (!open) setCreateProjectTarget(null);
                     }}
-                    workspaceId={createProjectWorkspaceId}
+                    workspaceId={
+                        createProjectTarget !== 'top-level'
+                            ? createProjectTarget
+                            : undefined
+                    }
                     onSuccess={async () => {
-                        const wsId = createProjectWorkspaceId;
-                        if (!wsId) return;
                         try {
                             const token = await getTokenRef.current();
                             if (!token) return;
-                            const res = await workspaceApi.getWorkspace(
-                                token,
-                                wsId,
-                            );
-                            const ws = res.data;
-                            if (ws?.workspaceProjects?.length) {
-                                setWorkspaceProjects((prev) => ({
-                                    ...prev,
-                                    [wsId]: ws
-                                        .workspaceProjects!.sort(
-                                            (a, b) => a.order - b.order,
-                                        )
-                                        .map((wp) => wp.project),
-                                }));
+                            const response = await sidebarApi.getItems(token);
+                            setSidebarItems(response.data || []);
+                            // Auto-expand workspace if project was created in one
+                            if (
+                                createProjectTarget &&
+                                createProjectTarget !== 'top-level'
+                            ) {
+                                setExpandedWorkspaces((prev) => {
+                                    const next = new Set(prev);
+                                    next.add(createProjectTarget);
+                                    return next;
+                                });
                             }
-                            setExpandedWorkspaces((prev) => {
-                                const next = new Set(prev);
-                                next.add(wsId);
-                                return next;
-                            });
                         } catch {
                             // ignore
                         }

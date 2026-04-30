@@ -41,6 +41,11 @@ export type {
     AccessLink,
     AccessLinkListItem,
     ApiResponse,
+    SidebarProject,
+    SidebarWorkspace,
+    SidebarProjectItem,
+    SidebarWorkspaceItem,
+    SidebarItem,
 } from './core';
 
 // Users / Org / Auth
@@ -57,6 +62,9 @@ export type { GuestRequest } from './users';
 
 // Workspaces
 export { workspaceApi } from './workspaces';
+
+// Sidebar
+export { sidebarApi } from './sidebar';
 
 // Projects / Custom Fields / Sections / Approvals
 export {
