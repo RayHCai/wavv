@@ -5,7 +5,7 @@ import { getFullName } from '@/utils/controller-helpers';
 import { generateSlug } from '@/utils/slug';
 import { TaskService } from './task.service';
 import { ActionService } from './action.service';
-import { ActorContext } from '@/types';
+import { ActorContext, ErrorCode } from '@/types';
 import { PROJECT_INCLUDE } from '@/utils/prisma-includes';
 import { getNextOrderValue } from '@/utils/order-helpers';
 import {
@@ -13,6 +13,8 @@ import {
     recordUpdateAction,
     recordDeleteAction,
 } from '@/utils/action-recording';
+import { AppError } from '@/utils/errors';
+import { SidebarService } from './sidebar.service';
 
 export interface CreateProjectParams {
     name: string;
@@ -506,6 +508,9 @@ export class ProjectService {
                 },
             );
 
+            // Auto-bookmark project to new member's sidebar
+            await SidebarService.autoBookmarkProject(userId, projectId);
+
             logger.info('Added member to project', {
                 projectId,
                 userId,
@@ -588,6 +593,12 @@ export class ProjectService {
                         include: PROJECT_INCLUDE,
                     });
                 },
+            );
+
+            // Remove project from all of user's workspaces
+            await SidebarService.removeProjectFromAllUserWorkspaces(
+                userId,
+                projectId,
             );
 
             logger.info('Removed member from project', { projectId, userId });
@@ -1033,6 +1044,32 @@ export class ProjectService {
     }
 
     static async lockProject(projectId: string, actor: ActorContext) {
+        // Ensure all tasks in the project are COMPLETED before locking
+        const tasks = await prisma.task.findMany({
+            where: { projectId },
+            select: { id: true, approvalStatus: true },
+        });
+
+        if (tasks.length === 0) {
+            throw new AppError(
+                'Cannot lock a project with no tasks',
+                400,
+                ErrorCode.VALIDATION_ERROR,
+            );
+        }
+
+        const incompleteCount = tasks.filter(
+            (t) => t.approvalStatus !== 'COMPLETED',
+        ).length;
+
+        if (incompleteCount > 0) {
+            throw new AppError(
+                `Cannot lock project: ${incompleteCount} task${incompleteCount > 1 ? 's are' : ' is'} not yet completed`,
+                400,
+                ErrorCode.VALIDATION_ERROR,
+            );
+        }
+
         const project = await prisma.project.update({
             where: { id: projectId },
             data: { isLocked: true, lockedAt: new Date() },

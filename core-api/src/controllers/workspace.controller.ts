@@ -1,17 +1,14 @@
 import { Response } from 'express';
 
 import { WorkspaceService } from '@/services/workspace.service';
-import { UserService } from '@/services/user.service';
 import { ResponseUtil } from '@/utils/response';
 import { ServiceAuthRequest, ErrorCode } from '@/types';
 import {
     requireUser,
     requireResource,
     handleControllerError,
-    validateMembershipRole,
     requireWorkspaceOwner,
 } from '@/utils/controller-helpers';
-import { prisma } from '@/lib/prisma';
 
 /**
  * Format a workspace response: transform nested workspaceProjects so each
@@ -19,26 +16,11 @@ import { prisma } from '@/lib/prisma';
  */
 function formatWorkspace(workspace: any) {
     if (!workspace) return workspace;
-    const { workspaceProjects, memberships, ...rest } = workspace;
+    const { workspaceProjects, ...rest } = workspace;
 
     const formatted: any = { ...rest };
 
-    // Pass through accessType if present
-    if (workspace.accessType) {
-        formatted.accessType = workspace.accessType;
-    }
-
-    // Format workspace memberships into owners/members arrays
-    if (memberships) {
-        formatted.workspaceOwners = memberships
-            .filter((m: any) => m.role === 'OWNER')
-            .map((m: any) => m.user);
-        formatted.workspaceMembers = memberships
-            .filter((m: any) => m.role !== 'OWNER')
-            .map((m: any) => m.user);
-    }
-
-    // Format workspace projects (existing logic)
+    // Format workspace projects
     if (workspaceProjects) {
         formatted.workspaceProjects = workspaceProjects.map((wp: any) => {
             const { project, ...wpRest } = wp;
@@ -146,12 +128,8 @@ export class WorkspaceController {
                 );
             }
 
-            const accessType = await WorkspaceService.getWorkspaceAccessType(
-                id,
-                user.id,
-            );
-
-            if (accessType === 'none') {
+            // Workspaces are single-user only — only the owner can access
+            if (workspace.ownerId !== user.id) {
                 return ResponseUtil.error(
                     res,
                     'You do not have access to this workspace',
@@ -160,23 +138,7 @@ export class WorkspaceController {
                 );
             }
 
-            // For shell access, filter to only accessible projects
-            const result: any = { ...workspace, accessType };
-            if (accessType === 'shell') {
-                const userProjectMemberships =
-                    await prisma.projectMembership.findMany({
-                        where: { userId: user.id },
-                        select: { projectId: true },
-                    });
-                const accessibleIds = new Set(
-                    userProjectMemberships.map((pm) => pm.projectId),
-                );
-                result.workspaceProjects = workspace.workspaceProjects.filter(
-                    (wp) => accessibleIds.has(wp.projectId),
-                );
-            }
-
-            return ResponseUtil.success(res, formatWorkspace(result));
+            return ResponseUtil.success(res, formatWorkspace(workspace));
         }
         catch (error) {
             return handleControllerError(res, error, 'get workspace', {
@@ -407,172 +369,6 @@ export class WorkspaceController {
                 error,
                 'remove project from workspace',
                 { workspaceId: id, projectId, clerkUserId: req.clerkUserId! },
-            );
-        }
-    }
-
-    /**
-     * Get workspace members
-     * GET /api/v1/workspaces/:id/members
-     */
-    static async getMembers(req: ServiceAuthRequest, res: Response) {
-        const { id } = req.params;
-
-        try {
-            const user = await requireUser(req, res);
-            if (!user) return;
-
-            // Owner or workspace member can view members
-            const accessType = await WorkspaceService.getWorkspaceAccessType(
-                id,
-                user.id,
-            );
-            if (accessType !== 'owned' && accessType !== 'member') {
-                return ResponseUtil.error(
-                    res,
-                    'You do not have access to view workspace members',
-                    403,
-                    ErrorCode.FORBIDDEN,
-                );
-            }
-
-            const members = await WorkspaceService.getWorkspaceMembers(id);
-            return ResponseUtil.success(res, members);
-        }
-        catch (error) {
-            return handleControllerError(res, error, 'get workspace members', {
-                workspaceId: id,
-                clerkUserId: req.clerkUserId!,
-            });
-        }
-    }
-
-    /**
-     * Add a member to a workspace
-     * POST /api/v1/workspaces/:id/members
-     */
-    static async addMember(req: ServiceAuthRequest, res: Response) {
-        const { id } = req.params;
-        const { userId, role } = req.body;
-
-        if (!userId) {
-            return ResponseUtil.error(
-                res,
-                'User ID is required',
-                400,
-                ErrorCode.VALIDATION_ERROR,
-            );
-        }
-
-        try {
-            const user = await requireUser(req, res);
-            if (!user) return;
-
-            if (!(await requireWorkspaceOwner(res, id, user.id))) return;
-
-            // Verify the user to add exists
-            const userToAdd = await UserService.getUserById(userId);
-            if (!requireResource(userToAdd, res, 'User to add')) return;
-
-            const workspace = await WorkspaceService.addMember(
-                id,
-                userId,
-                role,
-                {
-                    userId: user.id,
-                    organizationId: user.organizationId,
-                },
-            );
-
-            return ResponseUtil.success(res, formatWorkspace(workspace), 201);
-        }
-        catch (error) {
-            return handleControllerError(
-                res,
-                error,
-                'add member to workspace',
-                {
-                    workspaceId: id,
-                    userId,
-                    clerkUserId: req.clerkUserId!,
-                },
-            );
-        }
-    }
-
-    /**
-     * Remove a member from a workspace
-     * DELETE /api/v1/workspaces/:id/members/:userId
-     */
-    static async removeMember(req: ServiceAuthRequest, res: Response) {
-        const { id, userId } = req.params;
-
-        try {
-            const user = await requireUser(req, res);
-            if (!user) return;
-
-            if (!(await requireWorkspaceOwner(res, id, user.id))) return;
-
-            const workspace = await WorkspaceService.removeMember(id, userId, {
-                userId: user.id,
-                organizationId: user.organizationId,
-            });
-
-            return ResponseUtil.success(res, formatWorkspace(workspace));
-        }
-        catch (error) {
-            return handleControllerError(
-                res,
-                error,
-                'remove member from workspace',
-                {
-                    workspaceId: id,
-                    userId,
-                    clerkUserId: req.clerkUserId!,
-                },
-            );
-        }
-    }
-
-    /**
-     * Update a member's role in a workspace
-     * PATCH /api/v1/workspaces/:id/members/:userId/role
-     */
-    static async updateMemberRole(req: ServiceAuthRequest, res: Response) {
-        const { id, userId } = req.params;
-        const { role } = req.body;
-
-        if (!validateMembershipRole(role, res)) return;
-
-        try {
-            const user = await requireUser(req, res);
-            if (!user) return;
-
-            if (!(await requireWorkspaceOwner(res, id, user.id))) return;
-
-            const workspace = await WorkspaceService.updateMemberRole(
-                id,
-                userId,
-                role,
-                {
-                    userId: user.id,
-                    organizationId: user.organizationId,
-                },
-            );
-
-            return ResponseUtil.success(res, formatWorkspace(workspace));
-        }
-        catch (error) {
-            return handleControllerError(
-                res,
-                error,
-                'update workspace member role',
-                {
-                    workspaceId: id,
-                    userId,
-                    role,
-                    clerkUserId: req.clerkUserId!,
-                },
             );
         }
     }

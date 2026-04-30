@@ -47,6 +47,7 @@ router.post(
     resolveProjectParam('projectId'),
     requireProjectAccess('member', 'projectId'),
     requireProjectNotArchived('projectId'),
+    requireProjectNotLocked('projectId'),
     asyncHandler(ApprovalController.submitTask),
 );
 
@@ -58,6 +59,7 @@ router.post(
     resolveProjectParam('projectId'),
     requireProjectAccess('member', 'projectId'),
     requireProjectNotArchived('projectId'),
+    requireProjectNotLocked('projectId'),
     asyncHandler(ApprovalController.rejectTask),
 );
 
@@ -69,6 +71,7 @@ router.post(
     resolveProjectParam('projectId'),
     requireProjectAccess('member', 'projectId'),
     requireProjectNotArchived('projectId'),
+    requireProjectNotLocked('projectId'),
     asyncHandler(ApprovalController.reopenTask),
 );
 

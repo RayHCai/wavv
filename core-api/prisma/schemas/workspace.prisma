@@ -15,7 +15,6 @@ model Workspace {
 
   // Relations
   workspaceProjects WorkspaceProject[]
-  memberships       WorkspaceMembership[]
 
   // Timestamps
   createdAt DateTime @default(now())
@@ -63,21 +62,6 @@ model Project {
   @@index([organizationId])
   @@index([createdById])
   @@map("projects")
-}
-
-model WorkspaceMembership {
-  id          String         @id @default(cuid())
-  role        MembershipRole
-  userId      String
-  user        User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  workspaceId String
-  workspace   Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  createdAt   DateTime       @default(now())
-
-  @@unique([userId, workspaceId])
-  @@index([workspaceId])
-  @@index([userId])
-  @@map("workspace_memberships")
 }
 
 model WorkspaceProject {

@@ -22,8 +22,10 @@ import taxLibraryDocumentRoutes from './tax-library-document.routes';
 import agentTaskRoutes from './agent-task.routes';
 import guestRequestRoutes from './guest-request.routes';
 import adminDashboardRoutes from './adminDashboard.routes';
+import sidebarRoutes from './sidebar.routes';
 import crawlerRoutes from './crawler.routes';
 import entityAliasRoutes from './entity-alias.routes';
+import pmSearchRoutes from './pm-search.routes';
 
 const router = Router();
 
@@ -35,6 +37,7 @@ router.use('/documents', documentRoutes);
 router.use('/users', userRoutes);
 router.use('/organizations', organizationRoutes);
 router.use('/sharepoint', sharepointRoutes);
+router.use('/sidebar', sidebarRoutes);
 router.use('/workspaces', workspaceRoutes);
 router.use('/projects', projectRoutes);
 router.use('/projects', taskRoutes);
@@ -51,6 +54,7 @@ router.use('/signup-requests', signupRequestRoutes);
 router.use('/tax-library-documents', taxLibraryDocumentRoutes);
 router.use('/admin-dashboard', adminDashboardRoutes);
 router.use('/entity-aliases', entityAliasRoutes);
+router.use('/pm', pmSearchRoutes);
 
 // Internal service routes (require SERVICE_SECRET authentication)
 router.use('/internal/auth', internalAuthRoutes);

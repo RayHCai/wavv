@@ -1,8 +1,6 @@
-import { Prisma, MembershipRole } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/utils/logger';
-import { getFullName } from '@/utils/controller-helpers';
-import { ActionService } from './action.service';
 import { ActorContext } from '@/types';
 import {
     MEMBERSHIP_USER_SELECT,
@@ -14,8 +12,6 @@ import {
     recordUpdateAction,
     recordDeleteAction,
 } from '@/utils/action-recording';
-
-export type WorkspaceAccessType = 'owned' | 'member' | 'shell';
 
 export interface CreateWorkspaceParams {
     name: string;
@@ -211,11 +207,8 @@ export class WorkspaceService {
     }
 
     /**
-     * Get all workspaces visible to a user:
-     * - owned: workspaces the user owns
-     * - member: workspaces shared via WorkspaceMembership
-     * - shell: workspaces containing projects shared via ProjectMembership
-     *   (filtered to only show accessible projects)
+     * Get all workspaces owned by a user.
+     * Workspaces are single-user only — no sharing.
      */
     static async getUserWorkspaces(userId: string) {
         try {
@@ -244,88 +237,18 @@ export class WorkspaceService {
                 }
             }
 
-            // 1. Owned workspaces
-            const ownedWorkspaces = await prisma.workspace.findMany({
+            const workspaces = await prisma.workspace.findMany({
                 where: { ownerId: userId },
                 include: WORKSPACE_PROJECT_INCLUDE,
                 orderBy: { order: 'asc' },
             });
 
-            // 2. Member workspaces (via WorkspaceMembership, excluding owned)
-            const memberWorkspaces = await prisma.workspace.findMany({
-                where: {
-                    memberships: { some: { userId } },
-                    ownerId: { not: userId },
-                },
-                include: WORKSPACE_PROJECT_INCLUDE,
-                orderBy: { order: 'asc' },
-            });
-
-            // 3. Shell workspaces: contain projects user has ProjectMembership for,
-            //    but user is neither owner nor workspace member
-            const excludeIds = [
-                ...ownedWorkspaces.map((w) => w.id),
-                ...memberWorkspaces.map((w) => w.id),
-            ];
-
-            const shellWorkspaces = await prisma.workspace.findMany({
-                where: {
-                    ...(excludeIds.length > 0
-                        ? { id: { notIn: excludeIds } }
-                        : {}),
-                    workspaceProjects: {
-                        some: {
-                            project: {
-                                memberships: { some: { userId } },
-                            },
-                        },
-                    },
-                },
-                include: WORKSPACE_PROJECT_INCLUDE,
-                orderBy: { name: 'asc' },
-            });
-
-            // Filter shell workspace projects to only accessible ones
-            const userProjectMemberships =
-                await prisma.projectMembership.findMany({
-                    where: { userId },
-                    select: { projectId: true },
-                });
-            const accessibleProjectIds = new Set(
-                userProjectMemberships.map((pm) => pm.projectId),
-            );
-
-            const filteredShellWorkspaces = shellWorkspaces.map((ws) => ({
-                ...ws,
-                workspaceProjects: ws.workspaceProjects.filter((wp) =>
-                    accessibleProjectIds.has(wp.projectId),
-                ),
-            }));
-
-            // Combine with accessType tags
-            const result = [
-                ...ownedWorkspaces.map((ws) => ({
-                    ...ws,
-                    accessType: 'owned' as WorkspaceAccessType,
-                })),
-                ...memberWorkspaces.map((ws) => ({
-                    ...ws,
-                    accessType: 'member' as WorkspaceAccessType,
-                })),
-                ...filteredShellWorkspaces.map((ws) => ({
-                    ...ws,
-                    accessType: 'shell' as WorkspaceAccessType,
-                })),
-            ];
-
             logger.info('Retrieved user workspaces', {
                 userId,
-                owned: ownedWorkspaces.length,
-                member: memberWorkspaces.length,
-                shell: filteredShellWorkspaces.length,
+                count: workspaces.length,
             });
 
-            return result;
+            return workspaces;
         }
         catch (error) {
             logger.error('Error getting user workspaces', {
@@ -397,7 +320,22 @@ export class WorkspaceService {
                     });
                 }
 
-                // WorkspaceProject records cascade-delete with the workspace
+                // Find all projects belonging to this workspace
+                const workspaceProjects = await tx.workspaceProject.findMany({
+                    where: { workspaceId },
+                    select: { projectId: true },
+                });
+
+                const projectIds = workspaceProjects.map((wp) => wp.projectId);
+
+                // Delete all projects in this workspace (cascades to tasks, sections, etc.)
+                if (projectIds.length > 0) {
+                    await tx.project.deleteMany({
+                        where: { id: { in: projectIds } },
+                    });
+                }
+
+                // Delete the workspace (WorkspaceProject records already gone via project cascade)
                 await tx.workspace.delete({
                     where: { id: workspaceId },
                 });
@@ -498,7 +436,7 @@ export class WorkspaceService {
         userId: string,
     ) {
         try {
-            // Verify ownership or membership
+            // Verify ownership
             const workspace = await prisma.workspace.findUnique({
                 where: { id: workspaceId },
                 select: { ownerId: true },
@@ -509,16 +447,7 @@ export class WorkspaceService {
             }
 
             if (workspace.ownerId !== userId) {
-                const membership = await prisma.workspaceMembership.findUnique({
-                    where: {
-                        userId_workspaceId: { userId, workspaceId },
-                    },
-                });
-                if (!membership || membership.role === 'GUEST') {
-                    throw new Error(
-                        'Only workspace owners and members can add projects',
-                    );
-                }
+                throw new Error('Only workspace owners can add projects');
             }
 
             // Verify project exists
@@ -608,7 +537,7 @@ export class WorkspaceService {
         userId: string,
     ) {
         try {
-            // Verify ownership or membership
+            // Verify ownership
             const workspace = await prisma.workspace.findUnique({
                 where: { id: workspaceId },
                 select: { ownerId: true },
@@ -619,16 +548,7 @@ export class WorkspaceService {
             }
 
             if (workspace.ownerId !== userId) {
-                const membership = await prisma.workspaceMembership.findUnique({
-                    where: {
-                        userId_workspaceId: { userId, workspaceId },
-                    },
-                });
-                if (!membership || membership.role === 'GUEST') {
-                    throw new Error(
-                        'Only workspace owners and members can remove projects',
-                    );
-                }
+                throw new Error('Only workspace owners can remove projects');
             }
 
             await prisma.workspaceProject.delete({
@@ -655,367 +575,19 @@ export class WorkspaceService {
     }
 
     /**
-     * Determine a user's access type for a workspace
+     * Determine a user's access type for a workspace.
+     * Workspaces are single-user only — either 'owned' or 'none'.
      */
     static async getWorkspaceAccessType(
         workspaceId: string,
         userId: string,
-    ): Promise<WorkspaceAccessType | 'none'> {
+    ): Promise<'owned' | 'none'> {
         const workspace = await prisma.workspace.findUnique({
             where: { id: workspaceId },
             select: { ownerId: true },
         });
         if (!workspace) return 'none';
         if (workspace.ownerId === userId) return 'owned';
-
-        const membership = await prisma.workspaceMembership.findUnique({
-            where: { userId_workspaceId: { userId, workspaceId } },
-        });
-        if (membership) return 'member';
-
-        const hasProjectAccess = await prisma.workspaceProject.findFirst({
-            where: {
-                workspaceId,
-                project: { memberships: { some: { userId } } },
-            },
-        });
-        if (hasProjectAccess) return 'shell';
-
         return 'none';
-    }
-
-    /**
-     * Add a member to a workspace
-     */
-    static async addMember(
-        workspaceId: string,
-        userId: string,
-        role: MembershipRole = MembershipRole.MEMBER,
-        actor?: ActorContext,
-    ) {
-        try {
-            const workspace = await prisma.$transaction(
-                async (tx: Prisma.TransactionClient) => {
-                    // Reject personal workspaces
-                    const ws = await tx.workspace.findUnique({
-                        where: { id: workspaceId },
-                        select: { isPersonal: true },
-                    });
-                    if (ws?.isPersonal) {
-                        throw new Error(
-                            'Cannot add members to a personal workspace',
-                        );
-                    }
-
-                    // Check if membership already exists
-                    const existing = await tx.workspaceMembership.findUnique({
-                        where: {
-                            userId_workspaceId: {
-                                userId,
-                                workspaceId,
-                            },
-                        },
-                        select: { role: true },
-                    });
-
-                    await tx.workspaceMembership.upsert({
-                        where: {
-                            userId_workspaceId: { userId, workspaceId },
-                        },
-                        update: { role },
-                        create: { userId, workspaceId, role },
-                    });
-
-                    // Record action
-                    if (actor) {
-                        const memberUser = await tx.user.findUnique({
-                            where: { id: userId },
-                            select: {
-                                email: true,
-                                firstName: true,
-                                lastName: true,
-                            },
-                        });
-                        const memberName = memberUser
-                            ? getFullName(memberUser)
-                            : '';
-
-                        if (existing && existing.role !== role) {
-                            await ActionService.createAction(
-                                {
-                                    type: 'MEMBER_ROLE_CHANGED',
-                                    entityType: 'WORKSPACE',
-                                    entityId: workspaceId,
-                                    changes: {
-                                        member: {
-                                            from: {
-                                                userId,
-                                                role: existing.role,
-                                            },
-                                            to: { userId, role },
-                                        },
-                                    },
-                                    userId: actor.userId,
-                                    organizationId: actor.organizationId,
-                                },
-                                tx,
-                            );
-                        }
-                        else if (!existing) {
-                            await ActionService.createAction(
-                                {
-                                    type: 'MEMBER_ADDED',
-                                    entityType: 'WORKSPACE',
-                                    entityId: workspaceId,
-                                    changes: {
-                                        member: {
-                                            from: null,
-                                            to: {
-                                                userId,
-                                                email: memberUser?.email,
-                                                name: memberName,
-                                                role,
-                                            },
-                                        },
-                                    },
-                                    userId: actor.userId,
-                                    organizationId: actor.organizationId,
-                                },
-                                tx,
-                            );
-                        }
-                    }
-
-                    return tx.workspace.findUnique({
-                        where: { id: workspaceId },
-                        include: WORKSPACE_PROJECT_INCLUDE,
-                    });
-                },
-            );
-
-            logger.info('Added member to workspace', {
-                workspaceId,
-                userId,
-                role,
-            });
-
-            return workspace;
-        }
-        catch (error) {
-            logger.error('Error adding member to workspace', {
-                error,
-                workspaceId,
-                userId,
-            });
-            throw error;
-        }
-    }
-
-    /**
-     * Remove a member from a workspace
-     */
-    static async removeMember(
-        workspaceId: string,
-        userId: string,
-        actor?: ActorContext,
-    ) {
-        try {
-            const workspace = await prisma.$transaction(
-                async (tx: Prisma.TransactionClient) => {
-                    const existing = await tx.workspaceMembership.findUnique({
-                        where: {
-                            userId_workspaceId: {
-                                userId,
-                                workspaceId,
-                            },
-                        },
-                        select: { role: true },
-                    });
-
-                    const memberUser = await tx.user.findUnique({
-                        where: { id: userId },
-                        select: {
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                        },
-                    });
-
-                    await tx.workspaceMembership.deleteMany({
-                        where: { userId, workspaceId },
-                    });
-
-                    if (actor && existing) {
-                        const memberName = memberUser
-                            ? getFullName(memberUser)
-                            : '';
-
-                        await ActionService.createAction(
-                            {
-                                type: 'MEMBER_REMOVED',
-                                entityType: 'WORKSPACE',
-                                entityId: workspaceId,
-                                changes: {
-                                    member: {
-                                        from: {
-                                            userId,
-                                            email: memberUser?.email,
-                                            name: memberName,
-                                            role: existing.role,
-                                        },
-                                        to: null,
-                                    },
-                                },
-                                userId: actor.userId,
-                                organizationId: actor.organizationId,
-                            },
-                            tx,
-                        );
-                    }
-
-                    return tx.workspace.findUnique({
-                        where: { id: workspaceId },
-                        include: WORKSPACE_PROJECT_INCLUDE,
-                    });
-                },
-            );
-
-            logger.info('Removed member from workspace', {
-                workspaceId,
-                userId,
-            });
-
-            return workspace;
-        }
-        catch (error) {
-            logger.error('Error removing member from workspace', {
-                error,
-                workspaceId,
-                userId,
-            });
-            throw error;
-        }
-    }
-
-    /**
-     * Get all members of a workspace
-     */
-    static async getWorkspaceMembers(workspaceId: string) {
-        try {
-            const memberships = await prisma.workspaceMembership.findMany({
-                where: { workspaceId },
-                include: {
-                    user: {
-                        select: {
-                            id: true,
-                            clerkId: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                            organizationRole: true,
-                        },
-                    },
-                },
-                orderBy: { createdAt: 'asc' },
-            });
-
-            return memberships.map((m) => ({
-                id: m.user.id,
-                clerkId: m.user.clerkId,
-                email: m.user.email,
-                firstName: m.user.firstName,
-                lastName: m.user.lastName,
-                organizationRole: m.user.organizationRole,
-                workspaceRole: m.role,
-                membershipId: m.id,
-            }));
-        }
-        catch (error) {
-            logger.error('Error getting workspace members', {
-                error,
-                workspaceId,
-            });
-            throw error;
-        }
-    }
-
-    /**
-     * Update a member's role in a workspace
-     */
-    static async updateMemberRole(
-        workspaceId: string,
-        userId: string,
-        role: MembershipRole,
-        actor?: ActorContext,
-    ) {
-        try {
-            const workspace = await prisma.$transaction(
-                async (tx: Prisma.TransactionClient) => {
-                    const existing = await tx.workspaceMembership.findUnique({
-                        where: {
-                            userId_workspaceId: {
-                                userId,
-                                workspaceId,
-                            },
-                        },
-                        select: { role: true },
-                    });
-
-                    if (!existing) {
-                        throw new Error('Membership not found');
-                    }
-
-                    await tx.workspaceMembership.update({
-                        where: {
-                            userId_workspaceId: { userId, workspaceId },
-                        },
-                        data: { role },
-                    });
-
-                    if (actor) {
-                        await ActionService.createAction(
-                            {
-                                type: 'MEMBER_ROLE_CHANGED',
-                                entityType: 'WORKSPACE',
-                                entityId: workspaceId,
-                                changes: {
-                                    member: {
-                                        from: {
-                                            userId,
-                                            role: existing.role,
-                                        },
-                                        to: { userId, role },
-                                    },
-                                },
-                                userId: actor.userId,
-                                organizationId: actor.organizationId,
-                            },
-                            tx,
-                        );
-                    }
-
-                    return tx.workspace.findUnique({
-                        where: { id: workspaceId },
-                        include: WORKSPACE_PROJECT_INCLUDE,
-                    });
-                },
-            );
-
-            logger.info('Updated workspace member role', {
-                workspaceId,
-                userId,
-                role,
-            });
-
-            return workspace;
-        }
-        catch (error) {
-            logger.error('Error updating workspace member role', {
-                error,
-                workspaceId,
-                userId,
-            });
-            throw error;
-        }
     }
 }

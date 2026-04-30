@@ -263,54 +263,12 @@ export async function loadAuthContext(
             projectMembershipMap[pm.projectId] = pm.role;
         }
 
-        // Fetch workspace memberships
-        const workspaceMemberships = await prisma.workspaceMembership.findMany({
-            where: { userId: user.id },
-            select: { workspaceId: true, role: true },
-        });
-
-        const workspaceMembershipMap: Record<
-            string,
-            (typeof workspaceMemberships)[number]['role']
-        > = {};
-        for (const wm of workspaceMemberships) {
-            workspaceMembershipMap[wm.workspaceId] = wm.role;
-        }
-
-        // Pre-compute implicit project access via workspace membership
-        const workspaceProjectAccessMap: Record<
-            string,
-            (typeof workspaceMemberships)[number]['role']
-        > = {};
-        const wsIds = Object.keys(workspaceMembershipMap);
-        if (wsIds.length > 0) {
-            const wsProjects = await prisma.workspaceProject.findMany({
-                where: { workspaceId: { in: wsIds } },
-                select: { workspaceId: true, projectId: true },
-            });
-            const roleHierarchy = { OWNER: 3, MEMBER: 2, GUEST: 1 } as const;
-            for (const wsp of wsProjects) {
-                // Skip projects with direct membership (direct takes precedence)
-                if (projectMembershipMap[wsp.projectId]) continue;
-                const wsRole = workspaceMembershipMap[wsp.workspaceId];
-                const existing = workspaceProjectAccessMap[wsp.projectId];
-                if (
-                    !existing ||
-                    roleHierarchy[wsRole] > roleHierarchy[existing]
-                ) {
-                    workspaceProjectAccessMap[wsp.projectId] = wsRole;
-                }
-            }
-        }
-
         const authContext: AuthContext = {
             userId: user.id,
             clerkUserId: user.clerkId,
             organizationId: user.organizationId,
             organizationRole: user.organizationRole,
             projectMemberships: projectMembershipMap,
-            workspaceMemberships: workspaceMembershipMap,
-            workspaceProjectAccess: workspaceProjectAccessMap,
         };
 
         req.authContext = authContext;
@@ -319,7 +277,6 @@ export async function loadAuthContext(
             userId: user.id,
             organizationRole: user.organizationRole,
             projectCount: Object.keys(projectMembershipMap).length,
-            workspaceCount: Object.keys(workspaceMembershipMap).length,
             isAgentAuth: !!req.isAgentAuth,
         });
 

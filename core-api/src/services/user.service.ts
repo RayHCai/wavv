@@ -55,7 +55,7 @@ export class UserService {
 
     /**
      * Complete onboarding for a new user.
-     * Creates Organization + User + Personal Workspace + WorkspaceMembership in a single transaction.
+     * Creates Organization + User + Personal Workspace in a single transaction.
      * This is the first DB record creation — no User record exists before this.
      * Idempotent: if the user already exists, returns the existing records.
      */

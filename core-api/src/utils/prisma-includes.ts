@@ -79,6 +79,7 @@ export const WORKSPACE_PROJECT_INCLUDE = {
         include: {
             project: {
                 include: {
+                    createdBy: { select: OWNER_SELECT },
                     memberships: {
                         include: {
                             user: {

@@ -71,7 +71,6 @@ model User {
   // Relations
   documents              Document[]
   ownedWorkspaces        Workspace[]            @relation("WorkspaceOwner")
-  workspaceMemberships   WorkspaceMembership[]
   projectMemberships     ProjectMembership[]
   taskComments           TaskComment[]
   commentReactions       TaskCommentReaction[]

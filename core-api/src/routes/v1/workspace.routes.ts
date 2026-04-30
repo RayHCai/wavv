@@ -67,30 +67,4 @@ router.patch(
     asyncHandler(WorkspaceController.reorderWorkspace),
 );
 
-// Member management
-router.get(
-    '/:id/members',
-    authenticate,
-    requireAuth('user'),
-    asyncHandler(WorkspaceController.getMembers),
-);
-router.post(
-    '/:id/members',
-    authenticate,
-    requireAuth('user'),
-    asyncHandler(WorkspaceController.addMember),
-);
-router.patch(
-    '/:id/members/:userId/role',
-    authenticate,
-    requireAuth('user'),
-    asyncHandler(WorkspaceController.updateMemberRole),
-);
-router.delete(
-    '/:id/members/:userId',
-    authenticate,
-    requireAuth('user'),
-    asyncHandler(WorkspaceController.removeMember),
-);
-
 export default router;

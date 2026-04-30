@@ -516,7 +516,7 @@ export class AccessLinkService {
 
     /**
      * Validate and accept a guest access link
-     * Creates a user and assigns ProjectMembership (GUEST) + WorkspaceMembership (GUEST)
+     * Creates a user and assigns ProjectMembership (GUEST)
      */
     static async acceptGuestAccessLink(params: AcceptAccessLinkParams) {
         try {
