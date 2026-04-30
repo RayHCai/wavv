@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import { useRef, useEffect, useCallback, useMemo } from 'react';
 import { useAuth } from '@clerk/nextjs';
 import { useUser as useDbUser } from '@/contexts/UserContext';
 import { toast } from 'sonner';
@@ -16,12 +16,12 @@ import {
     type PageChatContext,
 } from '@/contexts/ChatPanelContext';
 import { useSidebarRefresh } from '@/contexts/SidebarContext';
-import { enrichTurnsWithEvents } from '@/lib/chat/reconstruct-events';
 import { getErrorMessage } from '@/lib/errorUtils';
 import { useAgentTaskSSE, type DoneSnapshot } from '@/hooks/useAgentTaskSSE';
+import { useChatConversationLoader } from '@/hooks/useChatConversationLoader';
+import { useChatSubmit } from '@/hooks/useChatSubmit';
 import { type Turn } from '@/components/chat/ChatTurn';
 import { type ScopeTag } from '@/components/chat/InputBar';
-import { type AttachedDocument } from '@/components/documents/DocumentAttachment';
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -123,173 +123,81 @@ export function useChatConversation(options?: UseChatConversationOptions) {
     const targetConversationId =
         options?.initialConversationId ?? activeConversationId;
 
-    const [conversationId, setConversationId] = useState<string | null>(null);
-    const [conversationTitle, setConversationTitle] = useState<string | null>(
-        null,
-    );
-    const [turns, setTurns] = useState<Turn[]>([]);
-    const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
-    const [input, setInput] = useState('');
-    const [isSubmitting, setIsSubmitting] = useState(false);
-    const [isLoadingConversation, setIsLoadingConversation] = useState(false);
-    const [attachedDocuments, setAttachedDocuments] = useState<
-        AttachedDocument[]
-    >([]);
-
     const userInitial = dbUser?.firstName?.charAt(0).toUpperCase() || 'U';
     const scrollRef = useRef<HTMLDivElement>(null);
-    const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-    // SSE snapshot ref — stores tool/reasoning data keyed by agentTaskId
-    // so refreshActiveConversation can always find it, regardless of
-    // whether React has flushed the preceding setTurns yet.
-    const sseSnapshotsRef = useRef<
-        Map<
-            string,
-            Pick<Turn, 'toolUses' | 'reasoningText' | 'thinkingDuration'>
-        >
-    >(new Map());
+    // ── Compose: conversation loader ────────────────────────────────────
+    const loader = useChatConversationLoader({ targetConversationId });
+    const {
+        conversationId,
+        setConversationId,
+        conversationTitle,
+        setConversationTitle,
+        turns,
+        setTurns,
+        activeTaskId,
+        setActiveTaskId,
+        isLoadingConversation,
+        refreshActiveConversation,
+        sseSnapshotsRef,
+    } = loader;
 
-    // Auto-resize textarea
-    useEffect(() => {
-        if (textareaRef.current) {
-            textareaRef.current.style.height = 'auto';
-            textareaRef.current.style.height = `${textareaRef.current.scrollHeight}px`;
-        }
-    }, [input]);
-
-    // Reset to empty state when the target conversation is cleared (new chat).
-    useEffect(() => {
-        if (!targetConversationId && conversationId) {
-            setTurns([]);
-            setConversationId(null);
-            setConversationTitle(null);
-            setActiveTaskId(null);
-            setInput('');
-        }
-    }, [targetConversationId, conversationId]);
-
-    // Load an existing conversation when the target conversation changes.
-    useEffect(() => {
-        if (!targetConversationId) return;
-        if (conversationId === targetConversationId) return;
-
-        let cancelled = false;
-        const load = async () => {
-            setIsLoadingConversation(true);
-            try {
-                const token = await getToken();
-                if (!token || cancelled) return;
-                const response = await chatApi.getConversation(
-                    token,
-                    targetConversationId,
+    // ── Compose: message submission ─────────────────────────────────────
+    const submit = useChatSubmit({
+        conversationId,
+        activeTaskId,
+        pageContext,
+        onConversationCreated: useCallback(
+            (id: string, title: string | null) => {
+                setConversationId(id);
+                setConversationTitle(title);
+            },
+            [setConversationId, setConversationTitle],
+        ),
+        onTurnCreated: useCallback(
+            (localId: string, turn: Turn) => {
+                setTurns((prev) =>
+                    prev.map((t) => (t.id === localId ? turn : t)),
                 );
-                if (cancelled || !response.data) return;
+            },
+            [setTurns],
+        ),
+        onTurnAppended: useCallback(
+            (turn: Turn) => {
+                setTurns((prev) => [...prev, turn]);
+            },
+            [setTurns],
+        ),
+        onTurnRemoved: useCallback(
+            (localId: string) => {
+                setTurns((prev) => prev.filter((t) => t.id !== localId));
+            },
+            [setTurns],
+        ),
+        onActiveTaskChanged: useCallback(
+            (taskId: string) => {
+                setActiveTaskId(taskId);
+            },
+            [setActiveTaskId],
+        ),
+        openChat,
+        triggerRefresh,
+    });
+    const {
+        input,
+        setInput,
+        isSubmitting,
+        attachedDocuments,
+        setAttachedDocuments,
+        textareaRef,
+        handleSend,
+        handleKeyDown,
+        handleAttachDocument,
+        handleRemoveDocument,
+    } = submit;
 
-                const loaded = response.data.agentTasks.map(turnFromAgentTask);
-                setConversationId(response.data.id);
-                setConversationTitle(response.data.title ?? null);
-                setTurns(loaded);
+    // ── SSE streaming ───────────────────────────────────────────────────
 
-                // Enrich completed turns with reasoning chain data
-                // from persisted events (non-blocking background fetch).
-                // NOTE: We intentionally don't gate on `cancelled` here.
-                // The setTurns updater matches by agentTaskId, so enrichment
-                // from a stale load naturally no-ops against a different
-                // conversation's turns. Gating on `cancelled` was wrong
-                // because setConversationId() above triggers the effect
-                // cleanup (setting cancelled=true) before this resolves.
-                enrichTurnsWithEvents(loaded, getToken).then((enriched) => {
-                    setTurns((prev) => {
-                        const enrichMap = new Map(
-                            enriched
-                                .filter((t) => t.agentTaskId)
-                                .map((t) => [t.agentTaskId, t]),
-                        );
-                        return prev.map((t) => {
-                            const e = t.agentTaskId
-                                ? enrichMap.get(t.agentTaskId)
-                                : undefined;
-                            return e
-                                ? {
-                                      ...t,
-                                      toolUses: e.toolUses,
-                                      reasoningText: e.reasoningText,
-                                      thinkingDuration: e.thinkingDuration,
-                                  }
-                                : t;
-                        });
-                    });
-                });
-
-                // If the most recent turn is still running, resume streaming.
-                const last = loaded[loaded.length - 1];
-                if (last && last.response === null && last.agentTaskId) {
-                    setActiveTaskId(last.agentTaskId);
-                }
-            } catch {
-                toast.error('Failed to load conversation');
-            } finally {
-                if (!cancelled) setIsLoadingConversation(false);
-            }
-        };
-        load();
-        return () => {
-            cancelled = true;
-        };
-    }, [targetConversationId, conversationId, getToken]);
-
-    /** Re-fetch the open conversation and merge server state into Turns.
-     *  Preserves reasoning/tool data from SSE snapshots or event enrichment. */
-    const refreshActiveConversation = useCallback(async () => {
-        if (!conversationId) return;
-        try {
-            const token = await getToken();
-            if (!token) return;
-            const response = await chatApi.getConversation(
-                token,
-                conversationId,
-            );
-            if (response.data) {
-                const fresh = response.data.agentTasks.map(turnFromAgentTask);
-                setTurns((prev) => {
-                    const enrichedMap = new Map<
-                        string,
-                        Pick<
-                            Turn,
-                            'toolUses' | 'reasoningText' | 'thinkingDuration'
-                        >
-                    >();
-                    // Seed from SSE snapshots ref first — these are
-                    // written synchronously in onDone and are always
-                    // available even if React hasn't flushed the
-                    // preceding setTurns yet.
-                    for (const [id, snap] of sseSnapshotsRef.current) {
-                        enrichedMap.set(id, snap);
-                    }
-                    for (const t of prev) {
-                        if (t.agentTaskId && (t.toolUses || t.reasoningText)) {
-                            enrichedMap.set(t.agentTaskId, {
-                                toolUses: t.toolUses,
-                                reasoningText: t.reasoningText,
-                                thinkingDuration: t.thinkingDuration,
-                            });
-                        }
-                    }
-                    return fresh.map((t) => {
-                        const saved = t.agentTaskId
-                            ? enrichedMap.get(t.agentTaskId)
-                            : undefined;
-                        return saved ? { ...t, ...saved } : t;
-                    });
-                });
-            }
-        } catch {
-            // Silent -- citations will appear on the next refresh.
-        }
-    }, [conversationId, getToken]);
-
-    // Stream the active agent task
     const {
         streamedText,
         reasoningText,
@@ -457,7 +365,13 @@ export function useChatConversation(options?: UseChatConversationOptions) {
             cancelled = true;
             clearInterval(timer);
         };
-    }, [activeTaskId, getToken, refreshActiveConversation]);
+    }, [
+        activeTaskId,
+        getToken,
+        refreshActiveConversation,
+        setTurns,
+        setActiveTaskId,
+    ]);
 
     // Track whether the user is near the bottom of the scroll area.
     // We only auto-scroll when they haven't deliberately scrolled up.
@@ -514,7 +428,6 @@ export function useChatConversation(options?: UseChatConversationOptions) {
         async (interruptedTaskId: string) => {
             if (!conversationId || activeTaskId) return;
             try {
-                setIsSubmitting(true);
                 const token = await getToken();
                 if (!token) {
                     toast.error('Authentication required');
@@ -545,11 +458,16 @@ export function useChatConversation(options?: UseChatConversationOptions) {
             } catch (err) {
                 const msg = getErrorMessage(err, 'Failed to continue');
                 toast.error(msg);
-            } finally {
-                setIsSubmitting(false);
             }
         },
-        [conversationId, activeTaskId, pageContext, getToken],
+        [
+            conversationId,
+            activeTaskId,
+            pageContext,
+            getToken,
+            setTurns,
+            setActiveTaskId,
+        ],
     );
 
     const handleHilSubmit = useCallback(
@@ -567,108 +485,6 @@ export function useChatConversation(options?: UseChatConversationOptions) {
         [respondToHil],
     );
 
-    const handleSend = useCallback(async () => {
-        if (!input.trim() || isSubmitting || activeTaskId) return;
-        const prompt = input.trim();
-        setInput('');
-
-        // Snapshot attached docs and clear them immediately
-        const docsToSend = [...attachedDocuments];
-        if (docsToSend.length > 0) setAttachedDocuments([]);
-
-        // Optimistic Turn
-        const localId = `local-${Date.now()}`;
-        const optimisticTurn: Turn = {
-            id: localId,
-            agentTaskId: null,
-            prompt,
-            response: null,
-            citations: [],
-            createdAt: new Date().toISOString(),
-            inputDocumentIds:
-                docsToSend.length > 0 ? docsToSend.map((d) => d.id) : undefined,
-        };
-        setTurns((prev) => [...prev, optimisticTurn]);
-
-        try {
-            setIsSubmitting(true);
-            const token = await getToken();
-            if (!token) {
-                toast.error('Authentication required');
-                return;
-            }
-
-            const context: ChatTurnContext = {};
-            if (pageContext.workspaceId)
-                context.workspaceId = pageContext.workspaceId;
-            if (pageContext.projectId)
-                context.projectId = pageContext.projectId;
-            if (pageContext.taskId) context.taskId = pageContext.taskId;
-            if (docsToSend.length > 0)
-                context.documentIds = docsToSend.map((d) => d.id);
-
-            if (!conversationId) {
-                const response = await chatApi.createConversation(token, {
-                    message: prompt,
-                    context,
-                });
-                if (!response.data) throw new Error('No response data');
-
-                const { conversation, agentTask } = response.data;
-                setConversationId(conversation.id);
-                openChat(conversation.id);
-                setConversationTitle(conversation.title ?? null);
-                setTurns((prev) =>
-                    prev.map((t) =>
-                        t.id === localId ? turnFromAgentTask(agentTask) : t,
-                    ),
-                );
-                setActiveTaskId(agentTask.id);
-                triggerRefresh();
-            } else {
-                const response = await chatApi.sendMessage(
-                    token,
-                    conversationId,
-                    { message: prompt, context },
-                );
-                if (!response.data) throw new Error('No response data');
-
-                const { agentTask } = response.data;
-                setTurns((prev) =>
-                    prev.map((t) =>
-                        t.id === localId ? turnFromAgentTask(agentTask) : t,
-                    ),
-                );
-                setActiveTaskId(agentTask.id);
-            }
-        } catch (err) {
-            const errMsg = getErrorMessage(err, 'Failed to send message');
-            toast.error(errMsg);
-            setTurns((prev) => prev.filter((t) => t.id !== localId));
-            setInput(prompt);
-            // Restore attached docs on failure
-            if (docsToSend.length > 0) setAttachedDocuments(docsToSend);
-        } finally {
-            setIsSubmitting(false);
-        }
-    }, [
-        input,
-        isSubmitting,
-        activeTaskId,
-        attachedDocuments,
-        conversationId,
-        pageContext,
-        getToken,
-        triggerRefresh,
-    ]);
-
-    const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-        if (e.key === 'Enter' && !e.shiftKey) {
-            e.preventDefault();
-            handleSend();
-        }
-    };
-
     const handleNewChat = useCallback(() => {
         setTurns([]);
         setConversationId(null);
@@ -677,18 +493,15 @@ export function useChatConversation(options?: UseChatConversationOptions) {
         setInput('');
         setAttachedDocuments([]);
         openChat();
-    }, [openChat]);
-
-    const handleAttachDocument = useCallback((doc: AttachedDocument) => {
-        setAttachedDocuments((prev) => {
-            if (prev.some((d) => d.id === doc.id)) return prev;
-            return [...prev, doc];
-        });
-    }, []);
-
-    const handleRemoveDocument = useCallback((documentId: string) => {
-        setAttachedDocuments((prev) => prev.filter((d) => d.id !== documentId));
-    }, []);
+    }, [
+        openChat,
+        setTurns,
+        setConversationId,
+        setConversationTitle,
+        setActiveTaskId,
+        setInput,
+        setAttachedDocuments,
+    ]);
 
     const handleDeleteConversation = useCallback(async () => {
         if (!conversationId) return;
@@ -706,7 +519,16 @@ export function useChatConversation(options?: UseChatConversationOptions) {
         } catch {
             toast.error('Failed to delete conversation');
         }
-    }, [conversationId, getToken, openChat]);
+    }, [
+        conversationId,
+        getToken,
+        openChat,
+        setTurns,
+        setConversationId,
+        setConversationTitle,
+        setActiveTaskId,
+        setInput,
+    ]);
 
     // ── Computed display values ───────────────────────────────────────────
 

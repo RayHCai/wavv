@@ -60,44 +60,10 @@ import {
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
-const ITEMS_PER_PAGE = 10;
-
-const AVATAR_COLORS = [
-    'bg-emerald-700',
-    'bg-teal-600',
-    'bg-sky-700',
-    'bg-violet-700',
-    'bg-rose-700',
-    'bg-amber-700',
-    'bg-stone-700',
-    'bg-slate-700',
-    'bg-cyan-700',
-    'bg-indigo-700',
-];
+import { getAvatarColor, ITEMS_PER_PAGE } from '@/config/colors';
+import { getInitials, getDisplayName } from '@/lib/memberUtils';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
-
-function getAvatarColor(id: string): string {
-    let hash = 0;
-    for (let i = 0; i < id.length; i++) {
-        hash = id.charCodeAt(i) + ((hash << 5) - hash);
-    }
-    return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
-}
-
-function getInitials(member: OrganizationMember): string {
-    if (member.firstName && member.lastName) {
-        return `${member.firstName[0]}${member.lastName[0]}`.toUpperCase();
-    }
-    return member.email.substring(0, 2).toUpperCase();
-}
-
-function getDisplayName(member: OrganizationMember): string {
-    if (member.firstName && member.lastName) {
-        return `${member.firstName} ${member.lastName}`;
-    }
-    return member.email;
-}
 
 function formatRoleLabel(role: OrganizationRole): string {
     if (role === 'ADMIN') return 'Admin';

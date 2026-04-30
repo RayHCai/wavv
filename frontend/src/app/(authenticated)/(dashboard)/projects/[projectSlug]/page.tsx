@@ -23,7 +23,6 @@ export default function ProjectPage() {
         isLoading,
         fetchData,
         handleTaskAdded,
-        handleTaskRemoved,
         handleTasksRemoved,
     } = useProjectPage({ slug: projectSlug });
 
@@ -40,7 +39,6 @@ export default function ProjectPage() {
             tasks={tasks}
             onRefresh={fetchData}
             onTaskAdded={handleTaskAdded}
-            onTaskRemoved={handleTaskRemoved}
             onTasksRemoved={handleTasksRemoved}
         />
     );

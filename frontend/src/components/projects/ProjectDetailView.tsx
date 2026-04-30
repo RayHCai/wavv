@@ -23,7 +23,6 @@ import {
     Bell,
     Lock,
     Archive,
-    ExternalLink,
     Loader2,
     GitBranch,
     Eye,
@@ -38,7 +37,6 @@ import {
     type CustomField,
     type Section,
     projectApi,
-    taskApi,
     customFieldApi,
     sectionApi,
 } from '@/lib/api';
@@ -51,6 +49,9 @@ import { TaskList, type TaskListRef } from './TaskList';
 import { EditableContent } from './EditableContent';
 import { EditTaskDialog } from '@/components/dialogs/EditTaskDialog';
 import { useProjectViewPrefs } from '@/hooks/useProjectViewPrefs';
+import { useProjectExport } from '@/hooks/useProjectExport';
+import { useProjectImport } from '@/hooks/useProjectImport';
+import { useProjectActions } from '@/hooks/useProjectActions';
 import { ApprovalWorkflowDialog } from './ApprovalWorkflowDialog';
 import { MemberPickerDialog } from '@/components/dialogs/MemberPickerDialog';
 import { Input } from '@/components/ui/input';
@@ -85,13 +86,13 @@ import { useAuth } from '@clerk/nextjs';
 import { useUser as useDbUser } from '@/contexts/UserContext';
 import { toast } from 'sonner';
 import { usePreferences } from '@knocklabs/react';
+import { ErrorBoundary } from '@/components/error/ErrorBoundary';
 
 interface ProjectDetailViewProps {
     project: Project;
     tasks: Task[];
     onRefresh: () => void;
     onTaskAdded: (task: Task) => void;
-    onTaskRemoved?: (taskId: string) => void;
     onTasksRemoved?: (taskIds: string[]) => void;
 }
 
@@ -103,7 +104,6 @@ export function ProjectDetailView({
     tasks,
     onRefresh,
     onTaskAdded,
-    onTaskRemoved,
     onTasksRemoved,
 }: ProjectDetailViewProps) {
     const { getToken } = useAuth();
@@ -119,15 +119,10 @@ export function ProjectDetailView({
     const [selectedTask, setSelectedTask] = useState<Task | null>(null);
     const [searchQuery, setSearchQuery] = useState('');
     const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
-    const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
     const [editTaskOpen, setEditTaskOpen] = useState(false);
-    const [taskToEdit, setTaskToEdit] = useState<Task | null>(null);
+    const [taskToEdit, _setTaskToEdit] = useState<Task | null>(null);
     // Approval Workflow
     const [approvalWorkflowOpen, setApprovalWorkflowOpen] = useState(false);
-    // Import modal
-    const [importModalOpen, setImportModalOpen] = useState(false);
-    const [importFile, setImportFile] = useState<File | null>(null);
-    const [isImporting, setIsImporting] = useState(false);
     // Member picker
     const [memberPickerOpen, setMemberPickerOpen] = useState(false);
     // Workspace members for mentions
@@ -217,277 +212,6 @@ export function ProjectDetailView({
             toast.error('Failed to update project');
             // Revert on error
             setLocalProject(project);
-        }
-    };
-
-    const handleArchiveProject = async () => {
-        triggerRefresh();
-        router.push('/all-projects');
-        try {
-            const token = await getToken();
-            if (!token) return;
-            await projectApi.archiveProject(token, project.id);
-            toast.success('Project archived successfully');
-        } catch (error) {
-            console.error('Failed to archive project:', error);
-            toast.error('Failed to archive project');
-        }
-    };
-
-    const handleDeleteProject = async () => {
-        // Optimistic: close dialog, navigate away, refresh sidebar immediately
-        setDeleteDialogOpen(false);
-        triggerRefresh();
-        router.push('/all-projects');
-
-        // Fire backend delete in background
-        try {
-            const token = await getToken();
-            if (!token) return;
-            await projectApi.deleteProject(token, project.id);
-            toast.success('Project deleted successfully');
-        } catch {
-            toast.error('Failed to delete project');
-        }
-    };
-
-    const handleExportProject = async () => {
-        try {
-            // Prepare data
-            const dataToExport = tasks.map((task) => {
-                const row: Record<string, string> = {
-                    'Task Name': task.name,
-                    Status: task.approvalStatus,
-                };
-
-                customFields.forEach((field) => {
-                    const val = task.customFieldValues?.find(
-                        (v) => v.customFieldId === field.id,
-                    )?.value;
-
-                    if (field.dataType === 'USER' && val) {
-                        const u =
-                            project.members.find((m) => m.id === val) ||
-                            project.owners.find((o) => o.id === val);
-                        row[field.name] = u
-                            ? u.firstName
-                                ? `${u.firstName} ${u.lastName || ''}`
-                                : u.email
-                            : val;
-                    } else {
-                        row[field.name] = val || '';
-                    }
-                });
-
-                return row;
-            });
-
-            const XLSX = await import('xlsx');
-            const worksheet = XLSX.utils.json_to_sheet(dataToExport);
-            const workbook = XLSX.utils.book_new();
-            XLSX.utils.book_append_sheet(workbook, worksheet, 'Tasks');
-            XLSX.writeFile(
-                workbook,
-                `${project.name.replace(/\s+/g, '_')}_export.xlsx`,
-            );
-            toast.success('Project exported successfully');
-        } catch (error) {
-            console.error('Export failed:', error);
-            toast.error('Failed to export project');
-        }
-    };
-
-    const handleConfirmImport = async () => {
-        if (!importFile) return;
-        setIsImporting(true);
-        try {
-            const XLSX = await import('xlsx');
-            const data = await importFile.arrayBuffer();
-            const workbook = XLSX.read(data);
-            const worksheetName = workbook.SheetNames[0];
-            const worksheet = workbook.Sheets[worksheetName];
-            const jsonData = XLSX.utils.sheet_to_json(worksheet);
-
-            if (jsonData.length === 0) {
-                toast.error('No data found in file');
-                return;
-            }
-
-            const token = await getToken();
-            if (!token) return;
-
-            let count = 0;
-            for (const row of jsonData as Record<string, unknown>[]) {
-                const taskName = row['Task Name'] || row['Name'] || row['Task'];
-                if (!taskName || typeof taskName !== 'string') continue;
-
-                const customFieldsPayload: Record<
-                    string,
-                    string | number | null
-                > = {};
-                customFields.forEach((field) => {
-                    const value = row[field.name];
-                    if (
-                        typeof value === 'string' ||
-                        typeof value === 'number'
-                    ) {
-                        customFieldsPayload[field.id] = value;
-                    }
-                });
-
-                await taskApi.createTask(token, project.id, {
-                    name: taskName,
-                    customFields: customFieldsPayload,
-                });
-                count++;
-            }
-
-            toast.success(
-                `Imported ${count} task${count !== 1 ? 's' : ''} successfully`,
-            );
-            onRefresh();
-            setImportModalOpen(false);
-            setImportFile(null);
-        } catch (error) {
-            console.error('Import failed:', error);
-            toast.error('Failed to import file');
-        } finally {
-            setIsImporting(false);
-        }
-    };
-
-    const handleCopyProject = async () => {
-        try {
-            const token = await getToken();
-            if (!token) {
-                toast.error('Authentication required');
-                return;
-            }
-
-            // Manual copy to avoid "Copy of" prefix on tasks
-
-            // 1. Create new project
-            const newProjectName = `Copy of ${project.name}`;
-            const newProjectResponse = await projectApi.createProject(
-                token,
-                newProjectName,
-                project.description,
-            );
-
-            if (!newProjectResponse.data) {
-                throw new Error('Failed to create new project');
-            }
-            const newProjectId = newProjectResponse.data.id;
-
-            // 3. Create Custom Fields
-            const fieldIdMap = new Map<string, string>();
-
-            for (const field of customFields) {
-                const newFieldResponse = await customFieldApi.createCustomField(
-                    token,
-                    newProjectId,
-                    {
-                        name: field.name,
-                        dataType: field.dataType,
-                        customOptions: field.customOptions,
-                        defaultValue: field.defaultValue,
-                        description: field.description,
-                        required: field.required,
-                        color: field.color,
-                    },
-                );
-                if (newFieldResponse.data) {
-                    fieldIdMap.set(field.id, newFieldResponse.data.id);
-                }
-            }
-
-            // 4. Create Tasks
-            toast.info(`Copying ${tasks.length} tasks...`);
-
-            // Create tasks in parallel batches of 5 to speed up but not overwhelm
-            const batchSize = 5;
-            for (let i = 0; i < tasks.length; i += batchSize) {
-                const batch = tasks.slice(i, i + batchSize);
-                await Promise.all(
-                    batch.map(async (task) => {
-                        const newCustomFields: Record<string, string> = {};
-
-                        // Map custom values
-                        if (task.customFieldValues) {
-                            task.customFieldValues.forEach((val) => {
-                                const newFieldId = fieldIdMap.get(
-                                    val.customFieldId,
-                                );
-                                if (newFieldId) {
-                                    // For USER type, the value is userId, which is fine to copy as is (same workspace)
-                                    newCustomFields[newFieldId] = val.value;
-                                }
-                            });
-                        }
-
-                        await taskApi.createTask(token, newProjectId, {
-                            name: task.name, // DIRECT NAME COPY - NO PREFIX
-                            description: task.description,
-                            dueAt: task.dueAt,
-                            customFields: newCustomFields,
-                        });
-                    }),
-                );
-            }
-
-            toast.success(
-                <div className="flex items-center justify-between gap-3 w-full">
-                    <span>Project copied successfully.</span>
-                    <button
-                        onClick={() =>
-                            (window.location.href = `/projects/${newProjectId}`)
-                        }
-                        className="flex items-center gap-1.5 text-xs font-medium text-[var(--accent-500)] hover:underline shrink-0"
-                    >
-                        View copy
-                        <ExternalLink className="h-3 w-3" />
-                    </button>
-                </div>,
-                { duration: 6000 },
-            );
-            onRefresh();
-        } catch (error) {
-            console.error('Failed to copy project:', error);
-            toast.error('Failed to copy project');
-        }
-    };
-
-    const handleDeleteTask = async (taskId: string) => {
-        onTaskRemoved?.(taskId);
-        try {
-            const token = await getToken();
-            if (!token) {
-                onRefresh();
-                return;
-            }
-            await taskApi.deleteTask(token, project.id, taskId);
-            toast.success('Task deleted successfully');
-        } catch (error) {
-            console.error('Failed to delete task:', error);
-            onRefresh();
-            toast.error('Failed to delete task');
-        }
-    };
-
-    const handleCopyTask = async (task: Task) => {
-        try {
-            const token = await getToken();
-            if (!token) {
-                toast.error('Authentication required');
-                return;
-            }
-
-            await taskApi.copyTask(token, project.id, task.id);
-            toast.success('Task copied successfully');
-            onRefresh();
-        } catch (error) {
-            console.error('Failed to copy task:', error);
-            toast.error('Failed to copy task');
         }
     };
 
@@ -683,6 +407,45 @@ export function ProjectDetailView({
 
     const router = useRouter();
     const searchParams = useSearchParams();
+
+    // Extracted hooks
+    const { handleExport: handleExportProject } = useProjectExport({
+        project,
+        tasks,
+        customFields,
+        getToken,
+    });
+
+    const {
+        importModalOpen,
+        setImportModalOpen,
+        importFile,
+        setImportFile,
+        isImporting,
+        handleConfirmImport,
+    } = useProjectImport({
+        projectId: project.id,
+        customFields,
+        getToken,
+        onRefresh,
+    });
+
+    const {
+        deleteDialogOpen,
+        setDeleteDialogOpen,
+        handleArchiveProject,
+        handleDeleteProject,
+        handleCopyProject,
+        handleToggleLock,
+    } = useProjectActions({
+        project,
+        tasks,
+        customFields,
+        getToken,
+        onRefresh,
+        triggerRefresh,
+        router,
+    });
 
     // Fetch custom fields on mount
     useEffect(() => {
@@ -1266,55 +1029,7 @@ export function ProjectDetailView({
                                         ? 'text-amber-600 bg-amber-50 hover:bg-amber-100'
                                         : 'text-gray-500 hover:text-gray-900 hover:bg-gray-50',
                                 )}
-                                onClick={async () => {
-                                    // Client-side validation: all tasks must be completed before locking
-                                    if (!isLocked) {
-                                        const incompleteTasks = tasks.filter(
-                                            (t) =>
-                                                t.approvalStatus !==
-                                                'COMPLETED',
-                                        );
-                                        if (tasks.length === 0) {
-                                            toast.error(
-                                                'Cannot lock a project with no tasks',
-                                            );
-                                            return;
-                                        }
-                                        if (incompleteTasks.length > 0) {
-                                            toast.error(
-                                                `Cannot lock project: ${incompleteTasks.length} task${incompleteTasks.length > 1 ? 's are' : ' is'} not yet completed`,
-                                            );
-                                            return;
-                                        }
-                                    }
-                                    const token = await getToken();
-                                    if (!token) return;
-                                    try {
-                                        if (isLocked) {
-                                            await projectApi.unlockProject(
-                                                token,
-                                                project.id,
-                                            );
-                                            toast.success('Project unlocked');
-                                        } else {
-                                            await projectApi.lockProject(
-                                                token,
-                                                project.id,
-                                            );
-                                            toast.success('Project locked');
-                                        }
-                                        onRefresh();
-                                    } catch (err: unknown) {
-                                        const message =
-                                            err instanceof Error
-                                                ? err.message
-                                                : '';
-                                        toast.error(
-                                            message ||
-                                                `Failed to ${isLocked ? 'unlock' : 'lock'} project`,
-                                        );
-                                    }
-                                }}
+                                onClick={handleToggleLock}
                             >
                                 <Lock className="h-3.5 w-3.5" />
                                 {isLocked ? 'Unlock' : 'Lock'}
@@ -1353,48 +1068,43 @@ export function ProjectDetailView({
                             </div>
                         ) : (
                             <div className="flex-1 overflow-hidden">
-                                <TaskList
-                                    ref={taskListRef}
-                                    tasks={sortedTasks}
-                                    hiddenColumns={hiddenColumns}
-                                    customFields={customFields}
-                                    onTaskClick={handleTaskSelect}
-                                    onTaskEdit={(task) => {
-                                        setTaskToEdit(task);
-                                        setEditTaskOpen(true);
-                                    }}
-                                    onTaskDelete={handleDeleteTask}
-                                    onTaskCopy={handleCopyTask}
-                                    onCustomFieldCreated={fetchCustomFields}
-                                    onTaskCreated={onRefresh}
-                                    onTaskAdded={onTaskAdded}
-                                    projectId={project.id}
-                                    workspaceId={project.id}
-                                    members={Array.from(
-                                        new Map(
-                                            [
-                                                ...project.owners,
-                                                ...project.members,
-                                            ].map((m) => [m.id, m]),
-                                        ).values(),
-                                    )}
-                                    // New Props
-                                    groupByField={groupByField}
-                                    sections={sections}
-                                    onRenameSection={
-                                        !isLocked
-                                            ? handleRenameSection
-                                            : undefined
-                                    }
-                                    onDeleteSection={
-                                        !isLocked
-                                            ? handleDeleteSection
-                                            : undefined
-                                    }
-                                    onTasksRemoved={onTasksRemoved}
-                                    readOnly={isArchived || isLocked}
-                                    isProjectOwner={isProjectManager}
-                                />
+                                <ErrorBoundary>
+                                    <TaskList
+                                        ref={taskListRef}
+                                        tasks={sortedTasks}
+                                        hiddenColumns={hiddenColumns}
+                                        customFields={customFields}
+                                        onTaskClick={handleTaskSelect}
+                                        onCustomFieldCreated={fetchCustomFields}
+                                        onTaskCreated={onRefresh}
+                                        onTaskAdded={onTaskAdded}
+                                        projectId={project.id}
+                                        workspaceId={project.id}
+                                        members={Array.from(
+                                            new Map(
+                                                [
+                                                    ...project.owners,
+                                                    ...project.members,
+                                                ].map((m) => [m.id, m]),
+                                            ).values(),
+                                        )}
+                                        groupByField={groupByField}
+                                        sections={sections}
+                                        onRenameSection={
+                                            !isLocked
+                                                ? handleRenameSection
+                                                : undefined
+                                        }
+                                        onDeleteSection={
+                                            !isLocked
+                                                ? handleDeleteSection
+                                                : undefined
+                                        }
+                                        onTasksRemoved={onTasksRemoved}
+                                        readOnly={isArchived || isLocked}
+                                        isProjectOwner={isProjectManager}
+                                    />
+                                </ErrorBoundary>
                             </div>
                         )}
                     </div>

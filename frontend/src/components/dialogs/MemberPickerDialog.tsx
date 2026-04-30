@@ -21,6 +21,7 @@ import {
     type OrganizationMember,
     type User,
 } from '@/lib/api';
+import { getInitials, getDisplayName } from '@/lib/memberUtils';
 import { toast } from 'sonner';
 
 interface MemberPickerDialogProps {
@@ -117,20 +118,6 @@ export function MemberPickerDialog({
                 return next;
             });
         }
-    };
-
-    const getInitials = (m: OrganizationMember) => {
-        if (m.firstName) {
-            return `${m.firstName[0]}${m.lastName?.[0] ?? ''}`.toUpperCase();
-        }
-        return m.email[0].toUpperCase();
-    };
-
-    const getDisplayName = (m: OrganizationMember) => {
-        if (m.firstName) {
-            return `${m.firstName} ${m.lastName ?? ''}`.trim();
-        }
-        return m.email;
     };
 
     return (

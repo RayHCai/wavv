@@ -79,12 +79,12 @@ export interface ChatConversation {
     updatedAt: string;
 }
 
-export interface CreateChatConversationResult {
+interface CreateChatConversationResult {
     conversation: ChatConversation;
     agentTask: ChatAgentTask;
 }
 
-export interface SendChatMessageResult {
+interface SendChatMessageResult {
     agentTask: ChatAgentTask;
 }
 

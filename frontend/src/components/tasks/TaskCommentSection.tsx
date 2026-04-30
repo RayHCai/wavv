@@ -1138,7 +1138,9 @@ export function CommentThread({
                 { comment: content, parentId: comment.id },
             );
             // Swap optimistic reply with real server data
-            const server = result.data as any;
+            const server = result.data as
+                | (Comment & { createdBy?: User })
+                | undefined;
             if (server?.id) {
                 setLocalReplies((prev) =>
                     prev.map((r) =>

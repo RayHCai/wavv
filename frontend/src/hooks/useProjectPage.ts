@@ -99,20 +99,6 @@ export function useProjectPage({ slug, resolveSlug }: UseProjectPageOptions) {
         [cacheKey],
     );
 
-    const handleTaskRemoved = useCallback(
-        (taskId: string) => {
-            setTasks((prev) => {
-                const updated = prev.filter((t) => t.id !== taskId);
-                setProject((p) => {
-                    if (p) setCached(cacheKey, { project: p, tasks: updated });
-                    return p;
-                });
-                return updated;
-            });
-        },
-        [cacheKey],
-    );
-
     const handleTasksRemoved = useCallback(
         (taskIds: string[]) => {
             const idSet = new Set(taskIds);
@@ -134,7 +120,6 @@ export function useProjectPage({ slug, resolveSlug }: UseProjectPageOptions) {
         isLoading,
         fetchData,
         handleTaskAdded,
-        handleTaskRemoved,
         handleTasksRemoved,
     };
 }

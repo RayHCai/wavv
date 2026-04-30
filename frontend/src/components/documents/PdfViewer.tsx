@@ -13,7 +13,7 @@ interface PdfViewerProps {
 
 /* ---------- singleton: load pdf.js once from CDN at runtime ---------- */
 
-let pdfjsPromise: Promise<any> | null = null;
+let pdfjsPromise: Promise<Record<string, any>> | null = null;
 
 function getPdfJs() {
     if (!pdfjsPromise) {

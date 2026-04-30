@@ -26,6 +26,7 @@ import {
 } from '@/contexts/ImpersonationContext';
 import { ImpersonationBanner } from '@/components/admin/ImpersonationBanner';
 import { ThemeInjector } from '@/components/providers/ThemeInjector';
+import { ErrorBoundary } from '@/components/error/ErrorBoundary';
 
 const GlobalChatPanel = dynamic(
     () =>
@@ -152,7 +153,9 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
             {/* Desktop layout */}
             <div className="hidden md:flex flex-1 min-h-0 min-w-0 w-full overflow-hidden">
                 <div className="flex-1 min-w-0 h-full overflow-auto">
-                    <div className="min-w-[600px] h-full">{children}</div>
+                    <div className="min-w-[600px] h-full">
+                        <ErrorBoundary>{children}</ErrorBoundary>
+                    </div>
                 </div>
 
                 {/* Chat panel (suppressed on expanded chat route) */}
@@ -163,7 +166,9 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                             className="shrink-0 h-full overflow-hidden"
                             style={{ width: chat.width }}
                         >
-                            <GlobalChatPanel />
+                            <ErrorBoundary>
+                                <GlobalChatPanel />
+                            </ErrorBoundary>
                         </div>
                     </>
                 )}
@@ -176,7 +181,9 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                             className="shrink-0 h-full overflow-hidden"
                             style={{ width: doc.width }}
                         >
-                            <DocumentViewerPanel />
+                            <ErrorBoundary>
+                                <DocumentViewerPanel />
+                            </ErrorBoundary>
                         </div>
                     </>
                 )}
@@ -190,14 +197,18 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
             {/* Mobile: full-screen overlay when document viewer is open */}
             {docOpen && (
                 <div className="md:hidden fixed inset-0 z-50 bg-background">
-                    <DocumentViewerPanel />
+                    <ErrorBoundary>
+                        <DocumentViewerPanel />
+                    </ErrorBoundary>
                 </div>
             )}
 
             {/* Mobile: full-screen overlay when chat is open (higher z than doc) */}
             {chatOpen && !isExpandedChat && (
                 <div className="md:hidden fixed inset-0 z-[51] bg-background">
-                    <GlobalChatPanel />
+                    <ErrorBoundary>
+                        <GlobalChatPanel />
+                    </ErrorBoundary>
                 </div>
             )}
         </SidebarInset>

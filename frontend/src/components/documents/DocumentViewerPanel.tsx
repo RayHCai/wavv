@@ -22,12 +22,13 @@ import {
     TooltipProvider,
     TooltipTrigger,
 } from '@/components/ui/tooltip';
+import {
+    ZOOM,
+    SPREADSHEET_EXTENSIONS,
+    OFFICE_EXTENSIONS,
+} from '@/config/documents';
 
 type FileCategory = 'pdf' | 'image' | 'spreadsheet' | 'office' | 'other';
-
-const SPREADSHEET_EXTENSIONS = ['.xlsx', '.xls', '.csv'];
-
-const OFFICE_EXTENSIONS = ['.docx', '.doc', '.pptx', '.ppt'];
 
 const MIME_TO_CATEGORY: Record<string, FileCategory> = {
     'application/pdf': 'pdf',
@@ -76,10 +77,6 @@ function getFileCategory(
     }
     return 'other';
 }
-
-const MIN_ZOOM = 0.25;
-const MAX_ZOOM = 5;
-const ZOOM_STEPS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 5];
 
 /** Map file extension → MIME so we can force the correct type on the blob. */
 const EXT_TO_MIME: Record<string, string> = {
@@ -234,8 +231,8 @@ export function DocumentViewerPanel() {
             const cappedDelta =
                 Math.sign(delta) * Math.min(Math.abs(delta), 0.15);
             let newZoom = Math.min(
-                MAX_ZOOM,
-                Math.max(MIN_ZOOM, oldZoom * (1 + cappedDelta)),
+                ZOOM.MAX,
+                Math.max(ZOOM.MIN, oldZoom * (1 + cappedDelta)),
             );
             if (Math.abs(newZoom - 1) < 0.02) newZoom = 1;
 
@@ -256,7 +253,7 @@ export function DocumentViewerPanel() {
 
     const zoomIn = useCallback(() => {
         setZoom((z) => {
-            const next = ZOOM_STEPS.find((s) => s > z + 0.001) ?? z;
+            const next = ZOOM.STEPS.find((s) => s > z + 0.001) ?? z;
             zoomRef.current = next;
             return next;
         });
@@ -265,7 +262,7 @@ export function DocumentViewerPanel() {
     const zoomOut = useCallback(() => {
         setZoom((z) => {
             const prev =
-                [...ZOOM_STEPS].reverse().find((s) => s < z - 0.001) ?? z;
+                [...ZOOM.STEPS].reverse().find((s) => s < z - 0.001) ?? z;
             zoomRef.current = prev;
             return prev;
         });
@@ -457,7 +454,7 @@ export function DocumentViewerPanel() {
                                     size="icon"
                                     className="h-6 w-6 text-white/70 hover:text-white hover:bg-white/10 disabled:opacity-30"
                                     onClick={zoomOut}
-                                    disabled={zoom <= MIN_ZOOM}
+                                    disabled={zoom <= ZOOM.MIN}
                                 >
                                     <ZoomOut className="h-3.5 w-3.5" />
                                 </Button>
@@ -481,7 +478,7 @@ export function DocumentViewerPanel() {
                                     size="icon"
                                     className="h-6 w-6 text-white/70 hover:text-white hover:bg-white/10 disabled:opacity-30"
                                     onClick={zoomIn}
-                                    disabled={zoom >= MAX_ZOOM}
+                                    disabled={zoom >= ZOOM.MAX}
                                 >
                                     <ZoomIn className="h-3.5 w-3.5" />
                                 </Button>

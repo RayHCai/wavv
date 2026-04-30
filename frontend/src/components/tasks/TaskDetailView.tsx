@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import {
     ArrowLeft,
     MoreVertical,
@@ -41,14 +41,10 @@ import { TaskApprovalPanel } from '@/components/tasks/TaskApprovalPanel';
 import { cn } from '@/lib/utils';
 import {
     type Task,
-    type Comment,
     type User,
     type CustomField,
-    type Document,
     taskApi,
-    taskCommentApi,
     approvalApi,
-    documentApi,
 } from '@/lib/api';
 import { useUser } from '@/contexts/UserContext';
 import { format } from 'date-fns';
@@ -73,8 +69,11 @@ import Link from 'next/link';
 import { Input } from '@/components/ui/input';
 import { useDocumentViewer } from '@/contexts/DocumentViewerContext';
 import { useDialogState } from '@/hooks/useDialogState';
+import { useTaskAttachments } from '@/hooks/useTaskAttachments';
+import { useTaskComments } from '@/hooks/useTaskComments';
 import { usePageChatContext } from '@/hooks/usePageChatContext';
 import { formatRelativeTime, ordinal } from '@/lib/dateUtils';
+import { formatTaskId } from '@/lib/formatters';
 
 function approvalStatusLabel(
     status: string,
@@ -140,33 +139,57 @@ export function TaskDetailView({
         projectId,
         label: task.name,
     });
-    const orgPrefix = user?.organization?.name
-        ? user.organization.name
-              .replace(/[^a-zA-Z]/g, '')
-              .slice(0, 3)
-              .toUpperCase() || 'TSK'
-        : 'TSK';
-    const formatTaskId = (taskNumber: number | null | undefined) =>
-        taskNumber !== null && taskNumber !== undefined
-            ? `${orgPrefix}-${String(taskNumber).padStart(3, '0')}`
-            : null;
-    const formattedTaskId = formatTaskId(task.taskNumber);
-    const [comments, setComments] = useState<Comment[]>([]);
-    const openCommentsCount = comments.filter((c) => !c.resolved).length;
-    const [isLoadingComments, setIsLoadingComments] = useState(false);
-    const dialogs = useDialogState();
-    const [isUploading, setIsUploading] = useState(false);
-    const [stagedFiles, setStagedFiles] = useState<File[]>([]);
-    const [linkedFiles, setLinkedFiles] = useState<Document[]>(
-        task.linkedFiles ?? [],
+    const formattedTaskId = formatTaskId(
+        task.taskNumber,
+        user?.organization?.name,
     );
-    const [orgDocuments, setOrgDocuments] = useState<Document[]>([]);
-    const [isLoadingOrgDocs, setIsLoadingOrgDocs] = useState(false);
-    const [docSearch, setDocSearch] = useState('');
-    const fileInputRef = useRef<HTMLInputElement>(null);
-    const [newCommentContent, setNewCommentContent] = useState('');
-    const [isNewCommentEmpty, setIsNewCommentEmpty] = useState(true);
-    const [isCreatingThread, setIsCreatingThread] = useState(false);
+    const dialogs = useDialogState();
+
+    // ── Attachment hook ─────────────────────────────────────────────────────
+    const {
+        stagedFiles,
+        setStagedFiles,
+        linkedFiles,
+        orgDocuments,
+        isLoadingOrgDocs,
+        docSearch,
+        setDocSearch,
+        isUploading,
+        fileInputRef,
+        addStagedFiles,
+        removeStagedFile,
+        handleUploadStagedFiles,
+        handleRemoveFile,
+        fetchOrgDocuments,
+        handleLinkDocument,
+    } = useTaskAttachments({
+        taskId: task.id,
+        projectId: projectId ?? task.projectId,
+        organizationId: user?.organizationId,
+        getToken,
+        initialLinkedFiles: task.linkedFiles ?? [],
+        onUploadSuccess: () => dialogs.closeUpload(),
+    });
+
+    // ── Comments hook ───────────────────────────────────────────────────────
+    const {
+        comments,
+        setComments,
+        isLoadingComments,
+        openCommentsCount,
+        loadComments,
+        handleCreateComment,
+        setNewCommentContent,
+        isNewCommentEmpty,
+        setIsNewCommentEmpty,
+        isCreatingThread,
+        setIsCreatingThread,
+    } = useTaskComments({
+        taskId: task.id,
+        projectId: task.projectId,
+        getToken,
+        user,
+    });
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [isApprovalLoading, setIsApprovalLoading] = useState(false);
     const [localApprovalStatus, setLocalApprovalStatus] = useState<
@@ -190,75 +213,6 @@ export function TaskDetailView({
         });
     }, [workspaceMembers, projectMembers]);
 
-    // ── Attachment handlers ───────────────────────────────────────────────────
-    const addStagedFiles = (files: File[]) => {
-        setStagedFiles((prev) => {
-            const existingNames = new Set(prev.map((f) => f.name));
-            const newFiles = files.filter((f) => !existingNames.has(f.name));
-            return [...prev, ...newFiles];
-        });
-    };
-
-    const removeStagedFile = (index: number) => {
-        setStagedFiles((prev) => prev.filter((_, i) => i !== index));
-    };
-
-    const handleUploadStagedFiles = async () => {
-        if (!user?.organizationId || !projectId || stagedFiles.length === 0)
-            return;
-        setIsUploading(true);
-        let successCount = 0;
-        try {
-            const token = await getToken();
-            if (!token) return;
-            for (const file of stagedFiles) {
-                try {
-                    const documentId = await documentApi.uploadForTask(
-                        token,
-                        user.organizationId,
-                        file,
-                    );
-                    const result = await taskApi.attachFile(
-                        token,
-                        projectId,
-                        task.id,
-                        documentId,
-                    );
-                    if (result.data)
-                        setLinkedFiles(result.data.linkedFiles ?? []);
-                    successCount++;
-                } catch {
-                    toast.error(`Failed to upload ${file.name}`);
-                }
-            }
-            if (successCount > 0) {
-                setStagedFiles([]);
-                dialogs.closeUpload();
-            }
-        } catch {
-            toast.error('Failed to upload files');
-        } finally {
-            setIsUploading(false);
-        }
-    };
-
-    const handleRemoveFile = async (documentId: string) => {
-        if (!projectId) return;
-        const prev = linkedFiles;
-        setLinkedFiles((f) => f.filter((d) => d.id !== documentId));
-        try {
-            const token = await getToken();
-            if (!token) {
-                setLinkedFiles(prev);
-                return;
-            }
-            await taskApi.removeFile(token, projectId, task.id, documentId);
-        } catch {
-            setLinkedFiles(prev);
-            toast.error('Failed to remove file');
-        }
-    };
-
     const handleOpenFile = async (documentId: string, fileName: string) => {
         try {
             const token = await getToken();
@@ -281,36 +235,7 @@ export function TaskDetailView({
     const handleOpenLinkDoc = async () => {
         setDocSearch('');
         dialogs.openLinkDoc();
-        if (orgDocuments.length > 0) return;
-        if (!user?.organizationId) return;
-        setIsLoadingOrgDocs(true);
-        try {
-            const token = await getToken();
-            if (!token) return;
-            const result = await documentApi.listForOrganization(
-                token,
-                user.organizationId,
-            );
-            setOrgDocuments(result.data?.documents ?? []);
-        } catch {
-            toast.error('Failed to load documents');
-        } finally {
-            setIsLoadingOrgDocs(false);
-        }
-    };
-
-    const handleLinkDocument = async (doc: Document) => {
-        if (!projectId) return;
-        if (linkedFiles.some((f) => f.id === doc.id)) return;
-        setLinkedFiles((prev) => [...prev, doc]);
-        try {
-            const token = await getToken();
-            if (!token) return;
-            await taskApi.attachFile(token, projectId, task.id, doc.id);
-        } catch {
-            setLinkedFiles((prev) => prev.filter((f) => f.id !== doc.id));
-            toast.error('Failed to link document');
-        }
+        await fetchOrgDocuments();
     };
 
     // ── Approval workflow derived values ──────────────────────────────────────
@@ -513,89 +438,6 @@ export function TaskDetailView({
         }
     };
 
-    const loadComments = useCallback(
-        async (showLoading = false) => {
-            try {
-                if (showLoading) setIsLoadingComments(true);
-                const token = await getToken();
-                if (!token) return;
-
-                const response = await taskCommentApi.getCommentsByTask(
-                    token,
-                    task.projectId,
-                    task.id,
-                );
-
-                const commentsData = (response.data ||
-                    []) as unknown as CommentResponse[];
-
-                interface CommentResponse {
-                    id: string;
-                    comment?: string;
-                    content?: string;
-                    postedAt?: string;
-                    createdAt: string;
-                    updatedAt?: string;
-                    createdBy?: User;
-                    postedByUser?: User;
-                    user?: User;
-                    resolved?: boolean;
-                    resolvedBy?: User;
-                    reactions?: Array<{
-                        id: string;
-                        emoji: string;
-                        userId: string;
-                        user: User;
-                        commentId: string;
-                        createdAt: string;
-                    }>;
-                    replies?: CommentResponse[];
-                    parentCommentId?: string;
-                }
-
-                const transformComment = (c: CommentResponse): Comment => ({
-                    id: c.id,
-                    comment: c.comment || c.content || '',
-                    createdAt: c.postedAt || c.createdAt,
-                    updatedAt: c.updatedAt || c.createdAt,
-                    user: c.createdBy ||
-                        c.postedByUser ||
-                        c.user || { id: '', email: '' },
-                    resolved: c.resolved ?? false,
-                    resolvedBy: c.resolvedBy,
-                    reactions:
-                        c.reactions?.map((r) => ({
-                            id: r.id,
-                            emoji: r.emoji,
-                            userId: r.userId,
-                            user: r.user,
-                            commentId: r.commentId,
-                            createdAt: r.createdAt,
-                        })) || [],
-                    replies: c.replies?.map(transformComment) || [],
-                    parentId: c.parentCommentId,
-                });
-
-                const transformedComments: Comment[] = Array.isArray(
-                    commentsData,
-                )
-                    ? commentsData.map(transformComment)
-                    : [];
-
-                setComments(transformedComments);
-            } catch (error) {
-                console.error('Failed to load comments:', error);
-            } finally {
-                if (showLoading) setIsLoadingComments(false);
-            }
-        },
-        [getToken, task.projectId, task.id],
-    );
-
-    useEffect(() => {
-        loadComments(true);
-    }, [loadComments]);
-
     // Reset local approval status when server data arrives
     useEffect(() => {
         setLocalApprovalStatus(null);
@@ -776,73 +618,10 @@ export function TaskDetailView({
         }
     };
 
-    const handleCreateComment = async () => {
-        if (isNewCommentEmpty) return;
-
-        const content = newCommentContent;
-        const optimisticId = `optimistic-${Date.now()}`;
-        const optimisticComment: Comment = {
-            id: optimisticId,
-            comment: content,
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-            user: {
-                id: user?.id ?? '',
-                email: user?.email ?? '',
-                firstName: user?.firstName,
-                lastName: user?.lastName,
-            },
-            resolved: false,
-            replies: [],
-            reactions: [],
-        };
-
-        // Update UI immediately
-        setComments((prev) => [...prev, optimisticComment]);
+    // Wrapper to also clear the editor ref when creating a comment
+    const onCreateComment = async () => {
         newThreadInputRef.current?.clear();
-        setIsNewCommentEmpty(true);
-        setNewCommentContent('');
-        setIsCreatingThread(false);
-
-        try {
-            const token = await getToken();
-            if (!token) {
-                setComments((prev) =>
-                    prev.filter((c) => c.id !== optimisticId),
-                );
-                toast.error('Authentication required');
-                return;
-            }
-            const result = await taskCommentApi.createComment(
-                token,
-                task.projectId,
-                task.id,
-                { comment: content },
-            );
-            // Swap the optimistic comment with the real server data
-            const server = result.data as any;
-            if (server?.id) {
-                setComments((prev) =>
-                    prev.map((c) =>
-                        c.id === optimisticId
-                            ? {
-                                  ...c,
-                                  id: server.id,
-                                  createdAt: server.createdAt || c.createdAt,
-                                  updatedAt: server.updatedAt || c.updatedAt,
-                                  user: server.createdBy || c.user,
-                              }
-                            : c,
-                    ),
-                );
-            } else {
-                loadComments();
-            }
-        } catch (error) {
-            setComments((prev) => prev.filter((c) => c.id !== optimisticId));
-            console.error('Failed to create comment:', error);
-            toast.error('Failed to start thread');
-        }
+        await handleCreateComment();
     };
 
     return (
@@ -1384,7 +1163,7 @@ export function TaskDetailView({
                                         )
                                             setIsCreatingThread(false);
                                     }}
-                                    onSubmit={handleCreateComment}
+                                    onSubmit={onCreateComment}
                                     onCancel={() => {
                                         newThreadInputRef.current?.clear();
                                         setIsCreatingThread(false);
@@ -1412,9 +1191,7 @@ export function TaskDetailView({
                                                 <Button
                                                     size="icon"
                                                     className="h-6 w-6 bg-[var(--accent-500)] text-white hover:bg-[#4a6f8a] disabled:opacity-40"
-                                                    onClick={
-                                                        handleCreateComment
-                                                    }
+                                                    onClick={onCreateComment}
                                                     disabled={
                                                         isNewCommentEmpty ||
                                                         isSubmitting

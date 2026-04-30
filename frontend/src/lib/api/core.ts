@@ -174,7 +174,7 @@ export interface Document {
 
 export type ApprovalStatus = 'IN_PREPARATION' | 'IN_REVIEW' | 'COMPLETED';
 
-export type ApprovalRole = 'NONE' | 'PREPARER' | 'REVIEWER';
+export type ApprovalRole = 'NONE' | 'PREPARER' | 'REVIEWER_1' | 'REVIEWER_2';
 
 export type DataType =
     | 'STRING'

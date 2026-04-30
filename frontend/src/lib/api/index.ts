@@ -25,6 +25,7 @@ export type {
     DocumentSource,
     Document,
     ApprovalStatus,
+    ApprovalRole,
     DataType,
     ApprovalChainEntry,
     ApprovalWorkflowStep,

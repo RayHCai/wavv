@@ -88,6 +88,7 @@ import { useUser } from '@/contexts/UserContext';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { formatDateOnly, parseDateOnly } from '@/lib/dateUtils';
+import { formatTaskId } from '@/lib/formatters';
 
 import { Checkbox } from '@/components/ui/checkbox';
 import { Calendar as CalendarComponent } from '@/components/ui/calendar';
@@ -121,9 +122,6 @@ interface TaskListProps {
     tasks: Task[];
     customFields: CustomField[];
     onTaskClick: (task: Task) => void;
-    onTaskEdit: (task: Task) => void;
-    onTaskDelete: (taskId: string) => void;
-    onTaskCopy: (task: Task) => void;
     onCustomFieldCreated: () => void;
     onTaskCreated: () => void;
     onTaskAdded: (task: Task) => void;
@@ -147,9 +145,6 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
             tasks,
             customFields,
             onTaskClick,
-            onTaskEdit: _onTaskEdit,
-            onTaskDelete: _onTaskDelete,
-            onTaskCopy: _onTaskCopy,
             onCustomFieldCreated,
             onTaskCreated,
             onTaskAdded,
@@ -170,16 +165,7 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
     ) => {
         const { getToken } = useAuth();
         const { user: currentUser } = useUser();
-        const orgPrefix = currentUser?.organization?.name
-            ? currentUser.organization.name
-                  .replace(/[^a-zA-Z]/g, '')
-                  .slice(0, 3)
-                  .toUpperCase() || 'TSK'
-            : 'TSK';
-        const formatTaskId = (taskNumber: number | null | undefined) =>
-            taskNumber !== null && taskNumber !== undefined
-                ? `${orgPrefix}-${String(taskNumber).padStart(3, '0')}`
-                : null;
+        const orgName = currentUser?.organization?.name;
         const { saveTemplateFromTask } = useCustomFieldTemplates(workspaceId);
         const { state: fieldCreation, dispatch: fieldDispatch } =
             useFieldCreation();
@@ -2282,10 +2268,12 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                                   <span className="text-[13px] font-medium text-[#1a1a2e] truncate flex items-center gap-2 hover:text-[var(--accent-500)] transition-colors">
                                                                                       {formatTaskId(
                                                                                           task.taskNumber,
+                                                                                          orgName,
                                                                                       ) && (
                                                                                           <span className="text-[13px] font-mono text-[#b8b4a8] shrink-0">
                                                                                               {formatTaskId(
                                                                                                   task.taskNumber,
+                                                                                                  orgName,
                                                                                               )}
                                                                                           </span>
                                                                                       )}
@@ -2571,10 +2559,12 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                                   <span className="text-[13px] font-medium text-[#1a1a2e] truncate flex items-center gap-2 hover:text-[var(--accent-500)] transition-colors">
                                                                       {formatTaskId(
                                                                           task.taskNumber,
+                                                                          orgName,
                                                                       ) && (
                                                                           <span className="text-[13px] font-mono text-[#b8b4a8] shrink-0">
                                                                               {formatTaskId(
                                                                                   task.taskNumber,
+                                                                                  orgName,
                                                                               )}
                                                                           </span>
                                                                       )}

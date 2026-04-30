@@ -1,5 +1,5 @@
 import { useReducer } from 'react';
-import type { DataType, CustomField, Task } from '@/lib/api';
+import type { DataType, CustomField, Task, ApprovalRole } from '@/lib/api';
 
 // ─── State ──────────────────────────────────────────────────────────────────
 
@@ -9,7 +9,7 @@ export interface FieldCreationState {
     fieldType: DataType;
     showRoleSelection: boolean;
     roleName: string;
-    selectedApprovalRole: 'NONE' | 'PREPARER' | 'REVIEWER_1' | 'REVIEWER_2';
+    selectedApprovalRole: ApprovalRole;
     allowMultiple: boolean;
     isSubmitting: boolean;
     fieldToDelete: CustomField | null;
@@ -43,7 +43,7 @@ export type FieldCreationAction =
     | { type: 'SET_ROLE_NAME'; payload: string }
     | {
           type: 'SET_SELECTED_APPROVAL_ROLE';
-          payload: 'NONE' | 'PREPARER' | 'REVIEWER_1' | 'REVIEWER_2';
+          payload: ApprovalRole;
       }
     | { type: 'SET_ALLOW_MULTIPLE'; payload: boolean }
     | { type: 'SET_IS_SUBMITTING'; payload: boolean }
