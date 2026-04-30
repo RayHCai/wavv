@@ -33,4 +33,3 @@ class CoreAPIClient(BaseAPIClient):
             endpoint=endpoint,
             method=method,
         )
-        raise e

@@ -42,36 +42,6 @@ class SharePointSyncMessage(BaseModel):
         populate_by_name = True
 
 
-class SharePointTokenData(BaseModel):
-    """Token data from Core API SharePoint token endpoint."""
-
-    access_token: str = Field(
-        ..., alias='accessToken', description='Temporary SharePoint access token'
-    )
-    expires_in: int = Field(
-        ..., alias='expiresIn', description='Token expiration time in seconds'
-    )
-
-    class Config:
-        populate_by_name = True
-
-
-class SharePointTokenMeta(BaseModel):
-    """Metadata from Core API SharePoint token endpoint."""
-
-    timestamp: str = Field(..., description='Response timestamp')
-    path: str = Field(..., description='API endpoint path')
-    method: str = Field(..., description='HTTP method')
-
-
-class SharePointTokenResponse(BaseModel):
-    """Response from Core API SharePoint token endpoint."""
-
-    success: bool = Field(..., description='Whether the request was successful')
-    data: SharePointTokenData = Field(..., description='Token data')
-    meta: SharePointTokenMeta = Field(..., description='Response metadata')
-
-
 class DriveItemIdentity(BaseModel):
     """Identity of a user or application."""
 

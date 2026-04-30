@@ -18,6 +18,9 @@ from app.services.worker_service_client import WorkerServiceClient
 
 logger = structlog.get_logger()
 
+# Sources that should skip the processing pipeline entirely
+_SKIP_SOURCES: frozenset[str] = frozenset({'agent', 'wavv'})
+
 
 class S3EventHandler:
     """Handler for S3 events received via native S3 -> SQS notifications.
@@ -28,11 +31,15 @@ class S3EventHandler:
     # DocumentSource values (lowercase) that route Docling JSON to embedding
     _EMBEDDING_SOURCES: frozenset[str] = frozenset({'sharepoint', 'user_upload'})
     # DocumentSource values (lowercase) that route Docling JSON to metadata extraction
-    _METADATA_EXTRACTION_SOURCES: frozenset[str] = frozenset({'wavv', 'tax_library'})
+    _METADATA_EXTRACTION_SOURCES: frozenset[str] = frozenset({'tax_library'})
 
-    def __init__(self) -> None:
-        self.core_api_client = CoreAPIClient()
-        self.worker_service_client = WorkerServiceClient()
+    def __init__(
+        self,
+        core_api_client: CoreAPIClient | None = None,
+        worker_service_client: WorkerServiceClient | None = None,
+    ) -> None:
+        self.core_api_client = core_api_client or CoreAPIClient()
+        self.worker_service_client = worker_service_client or WorkerServiceClient()
 
         self._core_api_semaphore = asyncio.Semaphore(settings.CORE_API_MAX_CONCURRENT)
 
@@ -233,10 +240,10 @@ class S3EventHandler:
                 await self.idempotency.mark_completed(idempotency_key)
                 return result
 
-            # --- Guard: agent-produced documents bypass pipeline ---
+            # --- Guard: skipped documents (agent, wavv, etc.) ---
             if classification_type == 'skip':
                 logger.info(
-                    's3_event_skipped_agent_document',
+                    's3_event_skipped',
                     bucket=bucket,
                     key=key,
                     size=size,
@@ -249,7 +256,7 @@ class S3EventHandler:
                     'key': key,
                     'size': size,
                     'source': source,
-                    'message': 'Agent-produced document, skipping processing pipeline',
+                    'message': 'Document skipped from processing pipeline',
                 }
 
             # --- Guard: unknown source ---
@@ -365,13 +372,98 @@ class S3EventHandler:
 
         child_job_id = job_result.get('job_id') if job_result else None
 
-        return await self._submit_to_worker(
-            s3_url, key, source, document_id, child_job_id, bucket, size
+        # Resolve parent job for worker payload
+        parent_job_id = None
+        if document_id:
+            parent_job_id = await self.jobs.get_parent_job('document', document_id)
+
+        return await self._post_to_worker(
+            endpoint='/api/v1/tasks/document',
+            payload={
+                'document_url': s3_url,
+                'document_key': key,
+                'parent_job_id': parent_job_id,
+                'child_job_id': child_job_id,
+            },
+            phase='processing',
+            bucket=bucket,
+            key=key,
+            size=size,
+            source=source,
+            document_id=document_id,
         )
 
     # ------------------------------------------------------------------
     # Document classification
     # ------------------------------------------------------------------
+
+    @staticmethod
+    def _classify_source(
+        source: str,
+        data: dict[str, Any],
+        key: str,
+        *,
+        is_ocr_lookup: bool,
+    ) -> dict[str, Any] | None:
+        """Classify a document by its source. Shared by both lookup branches.
+
+        Returns a classification dict if the source can be resolved, or
+        ``None`` if the caller should fall through to the next lookup.
+        """
+        if source in _SKIP_SOURCES:
+            logger.info(
+                'document_skipped_by_source',
+                key=key,
+                source=source,
+                document_id=data.get('documentId'),
+                is_ocr_lookup=is_ocr_lookup,
+            )
+            return {'type': 'skip', 'source': source, 'document_data': data}
+
+        if not is_ocr_lookup:
+            # Raw upload — route to OCR processing
+            return {'type': 'processing', 'source': source, 'document_data': data}
+
+        # OCR lookup — route Docling JSON to downstream phase
+        if source in S3EventHandler._EMBEDDING_SOURCES:
+            classification_type = 'embedding'
+        elif source in S3EventHandler._METADATA_EXTRACTION_SOURCES:
+            classification_type = 'metadata_extraction'
+        else:
+            logger.warning(
+                'unknown_source_for_docling_json_defaulting_to_embedding',
+                key=key,
+                source=source,
+            )
+            classification_type = 'embedding'
+
+        logger.info(
+            'document_classified_by_ocr_s3_key',
+            key=key,
+            source=source,
+            classification_type=classification_type,
+            document_id=data.get('documentId'),
+        )
+        return {'type': classification_type, 'source': source, 'document_data': data}
+
+    async def _lookup_document(
+        self, endpoint: str, params: dict[str, str], error_label: str
+    ) -> dict[str, Any] | None:
+        """Look up a document via Core API, returning response data or None on 404."""
+        async with self._core_api_semaphore:
+            try:
+                response = await self.core_api_client.get(
+                    endpoint=endpoint, params=params
+                )
+                if is_successful_response(response):
+                    return response['data']
+            except httpx.HTTPStatusError as e:
+                if e.response.status_code != HTTP_NOT_FOUND:
+                    raise CoreAPIError(
+                        message=error_label,
+                        response={'status_code': e.response.status_code},
+                    ) from e
+        return None
 
     async def _fetch_and_classify_document(self, key: str) -> dict[str, Any]:
         """Fetch document from Core API and classify how it should be routed.
@@ -382,149 +474,72 @@ class S3EventHandler:
         Classification types:
         - ``processing`` — raw document upload, send to OCR worker
         - ``embedding`` — Docling JSON from sharepoint / user_upload
-        - ``metadata_extraction`` — Docling JSON from wavv / tax_library
-        - ``skip`` — agent-produced document
+        - ``metadata_extraction`` — Docling JSON from tax_library
+        - ``skip`` — agent-produced or wavv document
         - ``unknown`` — document not found
         """
         # Try lookup by s3Key (raw document upload)
-        async with self._core_api_semaphore:
-            try:
-                response = await self.core_api_client.get(
-                    endpoint='/api/v1/documents/by-s3-key',
-                    params={'s3Key': key},
-                )
-                if is_successful_response(response):
-                    data = response['data']
-                    source = data.get('source', '').lower()
-                    logger.info(
-                        'document_classified_by_s3_key',
-                        key=key,
-                        source=source,
-                        document_id=data.get('documentId'),
-                        has_ocr_s3_key=bool(data.get('ocrS3Key')),
-                    )
-                    if source == 'agent':
-                        logger.info(
-                            'agent_document_skipped',
-                            key=key,
-                            document_id=data.get('documentId'),
-                        )
-                        return {'type': 'skip', 'source': source, 'document_data': data}
-
-                    # TEMPORARY: Skip worker-service processing for WAVV-uploaded
-                    # documents. Remove this block once processing is re-enabled.
-                    if source == 'wavv':
-                        logger.info(
-                            'wavv_document_processing_disabled',
-                            key=key,
-                            document_id=data.get('documentId'),
-                        )
-                        return {'type': 'skip', 'source': source, 'document_data': data}
-
-                    return {
-                        'type': 'processing',
-                        'source': source,
-                        'document_data': data,
-                    }
-            except httpx.HTTPStatusError as e:
-                if e.response.status_code != HTTP_NOT_FOUND:
-                    raise CoreAPIError(
-                        message='Core API document lookup failed',
-                        response={'status_code': e.response.status_code},
-                    ) from e
+        data = await self._lookup_document(
+            '/api/v1/documents/by-s3-key',
+            {'s3Key': key},
+            'Core API document lookup failed',
+        )
+        if data:
+            source = data.get('source', '').lower()
+            logger.info(
+                'document_classified_by_s3_key',
+                key=key,
+                source=source,
+                document_id=data.get('documentId'),
+                has_ocr_s3_key=bool(data.get('ocrS3Key')),
+            )
+            result = self._classify_source(source, data, key, is_ocr_lookup=False)
+            if result:
+                return result
 
         # Fallback: lookup by ocrS3Key (Docling JSON)
-        async with self._core_api_semaphore:
-            try:
-                response = await self.core_api_client.get(
-                    endpoint='/api/v1/documents/by-ocr-s3-key',
-                    params={'ocrS3Key': key},
-                )
-                if is_successful_response(response):
-                    data = response['data']
-                    source = data.get('source', '').lower()
-                    if source == 'agent':
-                        logger.info(
-                            'agent_document_skipped_ocr_fallback',
-                            key=key,
-                            document_id=data.get('documentId'),
-                        )
-                        return {'type': 'skip', 'source': source, 'document_data': data}
-
-                    # TEMPORARY: Skip worker-service processing for WAVV-uploaded
-                    # documents. Remove this block once processing is re-enabled.
-                    if source == 'wavv':
-                        logger.info(
-                            'wavv_document_processing_disabled',
-                            key=key,
-                            document_id=data.get('documentId'),
-                        )
-                        return {'type': 'skip', 'source': source, 'document_data': data}
-
-                    if source in self._EMBEDDING_SOURCES:
-                        classification_type = 'embedding'
-                    elif source in self._METADATA_EXTRACTION_SOURCES:
-                        classification_type = 'metadata_extraction'
-                    else:
-                        logger.warning(
-                            'unknown_source_for_docling_json_defaulting_to_embedding',
-                            key=key,
-                            source=source,
-                        )
-                        classification_type = 'embedding'
-
-                    logger.info(
-                        'document_classified_by_ocr_s3_key',
-                        key=key,
-                        source=source,
-                        classification_type=classification_type,
-                        document_id=data.get('documentId'),
-                    )
-                    return {
-                        'type': classification_type,
-                        'source': source,
-                        'document_data': data,
-                    }
-            except httpx.HTTPStatusError as e:
-                if e.response.status_code != HTTP_NOT_FOUND:
-                    raise CoreAPIError(
-                        message='Core API OCR document lookup failed',
-                        response={'status_code': e.response.status_code},
-                    ) from e
+        data = await self._lookup_document(
+            '/api/v1/documents/by-ocr-s3-key',
+            {'ocrS3Key': key},
+            'Core API OCR document lookup failed',
+        )
+        if data:
+            source = data.get('source', '').lower()
+            result = self._classify_source(source, data, key, is_ocr_lookup=True)
+            if result:
+                return result
 
         logger.warning('document_not_found_in_database', key=key)
         return {'type': 'unknown', 'source': ''}
 
     # ------------------------------------------------------------------
-    # Worker submission
+    # Worker submission (shared by raw processing and Docling output)
     # ------------------------------------------------------------------
 
-    async def _submit_to_worker(
+    async def _post_to_worker(
         self,
-        s3_url: str,
-        key: str,
-        source: str,
-        document_id: str | None,
-        child_job_id: str | None,
+        *,
+        endpoint: str,
+        payload: dict[str, Any],
+        phase: str,
         bucket: str,
+        key: str,
         size: int,
+        source: str,
+        document_id: str | None = None,
     ) -> dict[str, Any]:
-        """Submit document to the worker service for processing."""
-        parent_job_id = None
-        if document_id:
-            parent_job_id = await self.jobs.get_parent_job('document', document_id)
-
+        """POST a payload to the worker service and return a standard result dict."""
         worker_response = await self.worker_service_client.post(
-            endpoint='/api/v1/tasks/document',
-            data={
-                'document_url': s3_url,
-                'document_key': key,
-                'parent_job_id': parent_job_id,
-                'child_job_id': child_job_id,
-            },
+            endpoint=endpoint, data=payload
         )
+        _validate_worker_response(worker_response, phase)
 
-        _validate_worker_response(worker_response, 'processing')
+        logger.info(
+            'processed_file_sent_for_phase',
+            phase=phase,
+            document_id=document_id,
+            key=key,
+        )
 
         return {
             'processed': True,
@@ -532,7 +547,8 @@ class S3EventHandler:
             'key': key,
             'size': size,
             'source': source,
-            'message': 'Object created event processed successfully',
+            'document_id': document_id,
+            'message': 'Processed file sent for ' + phase,
         }
 
     # ------------------------------------------------------------------
@@ -591,16 +607,13 @@ class S3EventHandler:
         """Handle Docling JSON output for a downstream phase."""
         phase_lower = phase.lower()
 
-        # Pre-compute log event names to avoid f-strings in logger calls (G004)
-        event_processing = 'processing_file_for_' + phase_lower
-        event_data_obtained = phase_lower + '_document_data_obtained'
-        event_skip_duplicate = 'skipping_duplicate_' + phase_lower
-        event_skip_job_exists = (
-            'skipping_worker_submission_' + phase_lower + '_job_exists'
+        logger.info(
+            'processing_file_for_phase',
+            phase=phase_lower,
+            bucket=bucket,
+            key=key,
+            size=size,
         )
-        event_sent = 'processed_file_sent_for_' + phase_lower
-
-        logger.info(event_processing, bucket=bucket, key=key, size=size)
 
         doc = await self._resolve_docling_document_data(key, phase_lower, document_data)
         signed_url = doc['signedS3Url']
@@ -610,11 +623,21 @@ class S3EventHandler:
         source = doc['source']
         sharepoint_site_id = doc['sharepointSiteId']
 
-        logger.info(event_data_obtained, document_id=document_id, key=key)
+        logger.info(
+            'document_data_obtained',
+            phase=phase_lower,
+            document_id=document_id,
+            key=key,
+        )
 
         # Guard: active job already running for this phase
         if document_id and await self.jobs.check_active_job_phase(document_id, phase):
-            logger.info(event_skip_duplicate, document_id=document_id, key=key)
+            logger.info(
+                'skipping_duplicate_phase',
+                phase=phase_lower,
+                document_id=document_id,
+                key=key,
+            )
             return {
                 'processed': False,
                 'bucket': bucket,
@@ -652,7 +675,8 @@ class S3EventHandler:
         # Guard: job already existed
         if job_was_existing:
             logger.info(
-                event_skip_job_exists,
+                'skipping_worker_submission_job_exists',
+                phase=phase_lower,
                 document_id=document_id,
                 child_job_id=child_job_id,
                 key=key,
@@ -696,20 +720,13 @@ class S3EventHandler:
         if source:
             worker_payload['source'] = source
 
-        worker_response = await self.worker_service_client.post(
+        return await self._post_to_worker(
             endpoint=worker_endpoint,
-            data=worker_payload,
+            payload=worker_payload,
+            phase=phase_lower,
+            bucket=bucket,
+            key=key,
+            size=size,
+            source=source,
+            document_id=document_id,
         )
-        _validate_worker_response(worker_response, phase_lower)
-
-        logger.info(event_sent, document_id=document_id, key=key)
-
-        return {
-            'processed': True,
-            'bucket': bucket,
-            'key': key,
-            'size': size,
-            'document_id': document_id,
-            'source': source,
-            'message': 'Processed file sent for ' + phase_lower,
-        }

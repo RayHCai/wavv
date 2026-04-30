@@ -8,43 +8,27 @@ Handles the full sync flow:
 4. Retry token fetch if token becomes invalid
 """
 
-import json
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
-from typing import Any, NoReturn, TypeVar
+from collections.abc import Awaitable, Callable
+from typing import Any, TypeVar
 
 import aioboto3
 import aiohttp
 import structlog
-from pydantic import ValidationError
 
 from app.core.config import settings
-from app.core.constants import (
-    GRAPH_API_BASE_URL,
-    HTTP_NOT_FOUND,
-    HTTP_OK,
-    HTTP_UNAUTHORIZED,
-    SHAREPOINT_UPLOAD_FAILURE_REASON,
-)
-from app.schemas.sharepoint import (
-    DriveItemsResponse,
-    FileMetadata,
-    SharePointTokenResponse,
-    SyncResult,
-)
+from app.core.constants import SHAREPOINT_UPLOAD_FAILURE_REASON
+from app.schemas.sharepoint import FileMetadata, SyncResult
 from app.services.core_api_client import CoreAPIClient
-from app.utils.hash import calculate_file_hash
+from app.services.sharepoint_graph_client import (
+    MicrosoftAPIError,
+    SharePointGraphClient,
+    TokenExpiredError,
+)
 
 logger = structlog.get_logger()
 
 T = TypeVar('T')
-
-
-def _raise_token_fetch_error(status: int, error_text: str) -> NoReturn:
-    """Raise a TokenFetchError for failed token requests."""
-    msg = f'Failed to fetch SharePoint token: {status} - {error_text}'
-    raise TokenFetchError(msg)
 
 
 class SharePointSyncError(Exception):
@@ -55,49 +39,60 @@ class TokenFetchError(SharePointSyncError):
     """Raised when fetching token from Core API fails."""
 
 
-class TokenExpiredError(SharePointSyncError):
-    """Raised when the access token is expired or invalid."""
-
-
-class MicrosoftAPIError(SharePointSyncError):
-    """Raised when Microsoft Graph API returns an error."""
+# Re-export for backward compatibility (used by sharepoint_sync_handler)
+__all__ = [
+    'MicrosoftAPIError',
+    'SharePointSyncError',
+    'SharePointSyncService',
+    'TokenExpiredError',
+    'TokenFetchError',
+]
 
 
 class SharePointSyncService:
-    """
-    Service for syncing files from SharePoint to S3.
-    Uses dependency injection for testability.
-    """
+    """Service for syncing files from SharePoint to S3."""
 
-    def __init__(self, http_session: aiohttp.ClientSession | None = None):
+    def __init__(
+        self,
+        core_api_client: CoreAPIClient | None = None,
+        http_session: aiohttp.ClientSession | None = None,
+    ):
+        self.core_api_client = core_api_client or CoreAPIClient()
+        self.graph_client = SharePointGraphClient(http_session)
+        self._http_session = http_session
+        self._s3_session = None
+
+    # ------------------------------------------------------------------
+    # Token management
+    # ------------------------------------------------------------------
+
+    async def _fetch_access_token(self, user_id: str) -> str:
+        """Fetch temporary SharePoint access token from Core API.
+
+        Raises:
+            TokenFetchError: If fetching token fails
         """
-        Initialize SharePoint sync service.
+        try:
+            response = await self.core_api_client.post(
+                endpoint='/api/v1/internal/auth/sharepoint-token',
+                data={'userId': user_id},
+            )
+        except Exception as e:
+            logger.exception('token_fetch_error', user_id=user_id, error=str(e))
+            msg = f'Token fetch error ({type(e).__name__}): {e!s}'
+            raise TokenFetchError(msg) from e
 
-        Args:
-            http_session: Optional aiohttp session (for testing/reuse)
-        """
-        self.http_session = http_session
-        self.s3_session = None
-        self.core_api_client = CoreAPIClient()
+        if not response.get('success'):
+            msg = f'Failed to fetch SharePoint token: {response}'
+            raise TokenFetchError(msg)
 
-    @asynccontextmanager
-    async def _get_http_session(self) -> AsyncIterator[aiohttp.ClientSession]:
-        """Yield the injected HTTP session or a temporary one that is closed on exit."""
-        if self.http_session:
-            yield self.http_session
-        else:
-            session = aiohttp.ClientSession()
-            try:
-                yield session
-            finally:
-                await session.close()
+        access_token = response.get('data', {}).get('accessToken')
+        if not access_token:
+            msg = 'Token response missing accessToken field'
+            raise TokenFetchError(msg)
 
-    @staticmethod
-    def _check_response_auth(response: aiohttp.ClientResponse) -> None:
-        """Raise ``TokenExpiredError`` if the response indicates an expired token."""
-        if response.status == HTTP_UNAUTHORIZED:
-            msg = 'Access token expired or invalid'
-            raise TokenExpiredError(msg)
+        logger.info('sharepoint_token_fetched', user_id=user_id)
+        return access_token
 
     async def _with_token_retry(
         self,
@@ -106,18 +101,7 @@ class SharePointSyncService:
         operation: Callable[[str], Awaitable[T]],
         max_retries: int = settings.MAX_TOKEN_RETRIES,
     ) -> tuple[T, str]:
-        """
-        Execute an async operation, refreshing the access token on TokenExpiredError.
-
-        Args:
-            user_id: User ID for token refresh
-            access_token: Current access token
-            operation: Async callable that takes an access token
-            max_retries: Maximum number of token refresh attempts
-
-        Returns:
-            Tuple of (operation result, latest access token)
-        """
+        """Execute an async operation, refreshing the access token on TokenExpiredError."""
         retries = 0
         while True:
             try:
@@ -136,9 +120,13 @@ class SharePointSyncService:
                     user_id=user_id,
                     retry_count=retries,
                 )
-                access_token = await self._fetch_access_token_from_core_api(user_id)
+                access_token = await self._fetch_access_token(user_id)
             else:
                 return result, access_token
+
+    # ------------------------------------------------------------------
+    # Orchestration
+    # ------------------------------------------------------------------
 
     async def sync_user_files(
         self,
@@ -147,23 +135,9 @@ class SharePointSyncService:
         selected_sharepoint_site_id: str,
         parent_job_id: str | None = None,
     ) -> SyncResult:
-        """
-        Sync SharePoint files for a user from a specific site.
-
-        Args:
-            user_id: User ID
-            site_id: Microsoft SharePoint site ID for Graph API
-            selected_sharepoint_site_id: Database UUID for S3 path
-            parent_job_id: Optional parent ServiceJob ID for tracking
-
-        Returns:
-            SyncResult with sync statistics
-        """
+        """Sync SharePoint files for a user from a specific site."""
         start_time = time.time()
-        result = SyncResult(
-            success=False,
-            user_id=user_id,
-        )
+        result = SyncResult(success=False, user_id=user_id)
 
         try:
             logger.info(
@@ -173,13 +147,13 @@ class SharePointSyncService:
             )
 
             # 1. Fetch access token from Core API
-            access_token = await self._fetch_access_token_from_core_api(user_id)
+            access_token = await self._fetch_access_token(user_id)
 
             # 2. Fetch files from SharePoint with retry logic for token expiry
             files, access_token = await self._with_token_retry(
                 user_id,
                 access_token,
-                lambda token: self._fetch_sharepoint_files(token, site_id),
+                lambda token: self.graph_client.fetch_sharepoint_files(token, site_id),
             )
 
             result.files_processed = len(files)
@@ -204,7 +178,6 @@ class SharePointSyncService:
 
             result.files_uploaded = uploaded
             result.files_skipped = skipped
-
             result.success = True
             result.sync_duration_seconds = time.time() - start_time
 
@@ -219,7 +192,6 @@ class SharePointSyncService:
 
         except TokenFetchError as e:
             error_msg = f'Failed to fetch access token: {e!s}'
-            # Include the original cause if available
             cause_type = type(e.__cause__).__name__ if e.__cause__ else None
             logger.exception(
                 'sharepoint_sync_token_fetch_failed',
@@ -228,7 +200,6 @@ class SharePointSyncService:
                 cause_type=cause_type,
             )
             result.errors.append(error_msg)
-            # This is a permanent error
 
         except Exception as e:
             error_msg = str(e)
@@ -238,7 +209,6 @@ class SharePointSyncService:
                 error=error_msg,
             )
             result.errors.append(error_msg)
-            # Re-raise for retry
             raise
 
         finally:
@@ -246,411 +216,14 @@ class SharePointSyncService:
 
         return result
 
-    async def _fetch_access_token_from_core_api(self, user_id: str) -> str:
-        """
-        Fetch temporary SharePoint access token from Core API.
-
-        Args:
-            user_id: User ID to fetch token for
-
-        Returns:
-            Access token for SharePoint
-
-        Raises:
-            TokenFetchError: If fetching token fails
-        """
-        token_url = f'{settings.CORE_API_BASE_URL}api/v1/internal/auth/sharepoint-token'
-
-        headers = {
-            'Content-Type': 'application/json',
-        }
-
-        # Add service secret if configured
-        if settings.CORE_API_SERVICE_SECRET:
-            headers['Authorization'] = f'Bearer {settings.CORE_API_SERVICE_SECRET}'
-
-        payload = {'userId': user_id}
-
-        try:
-            async with (
-                self._get_http_session() as session,
-                session.post(
-                    token_url,
-                    json=payload,
-                    headers=headers,
-                    timeout=aiohttp.ClientTimeout(total=settings.CORE_API_TIMEOUT),
-                ) as response,
-            ):
-                if response.status == HTTP_OK:
-                    response_data = await response.json()
-
-                    token_response = SharePointTokenResponse(**response_data)
-                    logger.info(
-                        'sharepoint_token_fetched',
-                        user_id=user_id,
-                    )
-                    return token_response.data.access_token
-
-                # Handle errors
-                error_text = await response.text()
-                logger.error(
-                    'token_fetch_failed',
-                    status=response.status,
-                    user_id=user_id,
-                    error=error_text,
-                )
-
-                _raise_token_fetch_error(response.status, error_text)
-
-        except TokenFetchError:
-            raise
-        except aiohttp.ClientError as e:
-            logger.exception('token_fetch_network_error', user_id=user_id, error=str(e))
-            msg = f'Network error during token fetch: {e!s}'
-            raise TokenFetchError(msg) from e
-        except ValidationError as e:
-            # Pydantic validation failed - Core API response doesn't match expected schema
-            error_details = e.errors() if hasattr(e, 'errors') else str(e)
-            logger.exception(
-                'token_fetch_validation_error',
-                user_id=user_id,
-                error=str(e),
-                validation_errors=error_details,
-            )
-            msg = f'Token response validation failed: {error_details}'
-            raise TokenFetchError(msg) from e
-        except json.JSONDecodeError as e:
-            # Response is not valid JSON
-            logger.exception(
-                'token_fetch_json_error',
-                user_id=user_id,
-                error=str(e),
-                position=e.pos,
-                doc_preview=e.doc[:200] if e.doc else None,
-            )
-            msg = f'Token response is not valid JSON: {e.msg} at position {e.pos}'
-            raise TokenFetchError(msg) from e
-        except Exception as e:
-            # Catch-all with detailed exception info
-            exception_type = type(e).__name__
-            exception_module = type(e).__module__
-            error_str = str(e) or '(empty error message)'
-            logger.exception(
-                'token_fetch_error',
-                user_id=user_id,
-                error=error_str,
-                exception_type=exception_type,
-                exception_module=exception_module,
-            )
-            msg = f'Token fetch error ({exception_type}): {error_str}'
-            raise TokenFetchError(msg) from e
-
-    async def _paginate_graph_api(
-        self,
-        endpoint: str,
-        access_token: str,
-        error_label: str,
-        **log_context: Any,
-    ) -> list[dict]:
-        """
-        Paginate a Microsoft Graph API endpoint using @odata.nextLink.
-
-        Args:
-            endpoint: Initial Graph API URL
-            access_token: Microsoft Graph API access token
-            error_label: Label for error logging (e.g., 'list_sites', 'list_drives')
-            **log_context: Extra fields included in error log entries
-
-        Returns:
-            Accumulated list of items from all pages
-
-        Raises:
-            TokenExpiredError: If access token is expired (401)
-            MicrosoftAPIError: If API returns a non-OK status
-        """
-        headers = {
-            'Authorization': f'Bearer {access_token}',
-            'Content-Type': 'application/json',
-        }
-
-        results: list[dict] = []
-        next_link: str | None = endpoint
-        fail_event = f'{error_label}_failed'
-
-        async with self._get_http_session() as session:
-            while next_link:
-                async with session.get(next_link, headers=headers) as response:
-                    if response.status == HTTP_OK:
-                        data = await response.json()
-                        results.extend(data.get('value', []))
-                        next_link = data.get('@odata.nextLink')
-                    else:
-                        self._check_response_auth(response)
-                        error_data = await response.json()
-                        logger.error(
-                            fail_event,
-                            status=response.status,
-                            error=error_data,
-                            **log_context,
-                        )
-                        msg = f'{error_label} failed: {response.status}'
-                        raise MicrosoftAPIError(msg)
-
-            return results
-
-    async def _list_site_drives(self, access_token: str, site_id: str) -> list[dict]:
-        """
-        List all document libraries (drives) for a specific site.
-
-        Args:
-            access_token: Microsoft Graph API access token
-            site_id: SharePoint site ID
-
-        Returns:
-            List of drive objects
-        """
-        try:
-            drives = await self._paginate_graph_api(
-                f'{GRAPH_API_BASE_URL}/sites/{site_id}/drives',
-                access_token,
-                'list_drives',
-                site_id=site_id,
-            )
-        except TokenExpiredError:
-            raise
-        except Exception as e:
-            logger.exception('list_drives_error', site_id=site_id, error=str(e))
-            # Return empty list to continue with other sites
-            return []
-        else:
-            logger.info('site_drives_listed', site_id=site_id, count=len(drives))
-            return drives
-
-    async def _handle_drive_items_error(
-        self,
-        response: aiohttp.ClientResponse,
-        drive_id: str,
-        folder_path: str,
-    ) -> None:
-        """Handle non-OK response from drive items API.
-
-        Raises:
-            TokenExpiredError: If response status is 401.
-        """
-        self._check_response_auth(response)
-        if response.status == HTTP_NOT_FOUND:
-            logger.warning(
-                'folder_not_found',
-                drive_id=drive_id,
-                folder_path=folder_path,
-            )
-            return
-        error_data = await response.json()
-        logger.error(
-            'fetch_drive_items_failed',
-            status=response.status,
-            drive_id=drive_id,
-            error=error_data,
-        )
-
-    async def _fetch_files_from_drive_recursive(
-        self,
-        access_token: str,
-        site_id: str,
-        drive_id: str,
-        folder_path: str = 'root',
-        current_path: str = '',
-        max_files: int = settings.SHAREPOINT_MAX_FILES,
-    ) -> list[FileMetadata]:
-        """
-        Recursively fetch all files from a drive/folder.
-
-        Args:
-            access_token: Microsoft Graph API access token
-            site_id: SharePoint site ID
-            drive_id: Drive ID
-            folder_path: Current folder path (default 'root')
-            current_path: Human-readable path for tracking
-            max_files: Maximum number of files to fetch
-
-        Returns:
-            List of FileMetadata objects
-
-        Raises:
-            MicrosoftAPIError: If API call fails
-        """
-        endpoint = f'{GRAPH_API_BASE_URL}/sites/{site_id}/drives/{drive_id}/items/{folder_path}/children'
-        headers = {
-            'Authorization': f'Bearer {access_token}',
-            'Content-Type': 'application/json',
-        }
-
-        files: list[FileMetadata] = []
-        folders_to_process = []
-
-        try:
-            async with self._get_http_session() as session:
-                next_link: str | None = endpoint
-                while next_link and len(files) < max_files:
-                    async with session.get(next_link, headers=headers) as response:
-                        if response.status != HTTP_OK:
-                            await self._handle_drive_items_error(
-                                response,
-                                drive_id,
-                                folder_path,
-                            )
-                            return files
-
-                        data = await response.json()
-                        drive_response = DriveItemsResponse(**data)
-
-                        for item in drive_response.value:
-                            item_path = (
-                                f'{current_path}/{item.name}'
-                                if current_path
-                                else item.name
-                            )
-
-                            # If it's a file, add it to the list
-                            if item.is_file and item.download_url:
-                                files.append(
-                                    FileMetadata(
-                                        item_id=item.id,
-                                        name=item.name,
-                                        path=item_path,
-                                        size=item.size or 0,
-                                        mime_type=(
-                                            item.file.mime_type if item.file else None
-                                        ),
-                                        download_url=item.download_url,
-                                        last_modified=item.last_modified_date_time,
-                                        site_id=site_id,
-                                        file_hash=None,
-                                        web_url=item.web_url,
-                                    )
-                                )
-
-                                if len(files) >= max_files:
-                                    break
-
-                            # If it's a folder, add to folders to process
-                            elif item.is_folder:
-                                folders_to_process.append((item.id, item_path))
-
-                        next_link = drive_response.next_link
-
-                # Recursively process subfolders
-                for folder_id, folder_path_str in folders_to_process:
-                    if len(files) >= max_files:
-                        break
-
-                    subfolder_files = await self._fetch_files_from_drive_recursive(
-                        access_token=access_token,
-                        site_id=site_id,
-                        drive_id=drive_id,
-                        folder_path=folder_id,
-                        current_path=folder_path_str,
-                        max_files=max_files - len(files),
-                    )
-                    files.extend(subfolder_files)
-
-                return files
-
-        except (TokenExpiredError, MicrosoftAPIError):
-            raise
-        except Exception as e:
-            logger.exception(
-                'fetch_drive_files_error',
-                drive_id=drive_id,
-                folder_path=folder_path,
-                error=str(e),
-            )
-            # Return what we have so far
-            return files
-
-    async def _fetch_sharepoint_files(
-        self,
-        access_token: str,
-        site_id: str,
-        max_files: int = settings.SHAREPOINT_MAX_FILES,
-    ) -> list[FileMetadata]:
-        """
-        Fetch files from a specific SharePoint site using Microsoft Graph API.
-
-        Args:
-            access_token: Microsoft Graph API access token
-            site_id: Specific SharePoint site ID to fetch files from
-            max_files: Maximum number of files to fetch from the site
-
-        Returns:
-            List of FileMetadata objects
-
-        Raises:
-            MicrosoftAPIError: If API call fails
-            TokenExpiredError: If access token is expired
-        """
-        files: list[FileMetadata] = []
-
-        try:
-            # Fetch files from the specific site
-            logger.info('fetching_files_from_specific_site', site_id=site_id)
-
-            # Get all drives (document libraries) for this site
-            drives = await self._list_site_drives(access_token, site_id)
-
-            # Process each drive
-            for drive in drives:
-                if len(files) >= max_files:
-                    break
-
-                drive_id = drive['id']
-                drive_name = drive.get('name', drive_id)
-
-                logger.info(
-                    'processing_drive',
-                    site_id=site_id,
-                    drive_id=drive_id,
-                    drive_name=drive_name,
-                )
-
-                # Recursively fetch all files from this drive
-                drive_files = await self._fetch_files_from_drive_recursive(
-                    access_token=access_token,
-                    site_id=site_id,
-                    drive_id=drive_id,
-                    folder_path='root',
-                    current_path=f'{site_id}/{drive_name}',
-                    max_files=max_files - len(files),
-                )
-
-                files.extend(drive_files)
-
-                logger.info(
-                    'drive_processed',
-                    site_id=site_id,
-                    drive_id=drive_id,
-                    files_found=len(drive_files),
-                )
-
-        except (TokenExpiredError, MicrosoftAPIError):
-            raise
-        except Exception as e:
-            logger.exception('fetch_files_error', site_id=site_id, error=str(e))
-            msg = f'Error fetching files from site {site_id}: {e!s}'
-            raise MicrosoftAPIError(msg) from e
-        else:
-            logger.info(
-                'sharepoint_files_listed',
-                count=len(files),
-                site_id=site_id,
-            )
-            return files
+    # ------------------------------------------------------------------
+    # Core API helpers
+    # ------------------------------------------------------------------
 
     async def _fetch_existing_documents_for_site(
         self, selected_sharepoint_site_id: str
     ) -> dict[str, dict]:
-        """
-        Fetch all existing documents for a SharePoint site from Core API.
+        """Fetch all existing documents for a SharePoint site from Core API.
 
         Returns a lookup map keyed by originalName for unchanged-file checks.
         """
@@ -674,204 +247,10 @@ class SharePointSyncService:
             )
         return {}
 
-    async def _upload_files_to_s3(
-        self,
-        files: list[FileMetadata],
-        access_token: str,
-        selected_sharepoint_site_id: str,
-        parent_job_id: str | None = None,
-    ) -> tuple[int, int]:
-        """
-        Upload files to S3 with streaming to avoid memory issues.
-
-        Skips files whose ``lastModifiedDateTime`` has not changed since the
-        previous sync (compared via document metadata in the database).
-
-        Args:
-            files: List of file metadata
-            access_token: Access token for downloading files
-            selected_sharepoint_site_id: Database UUID for S3 path
-            parent_job_id: Optional parent ServiceJob ID for tracking
-
-        Returns:
-            Tuple of (uploaded_count, skipped_count)
-        """
-        uploaded_count = 0
-        skipped_count = 0
-        headers = {'Authorization': f'Bearer {access_token}'}
-
-        # Create S3 session if needed
-        self._ensure_s3_session()
-
-        # Fetch organization ID once for all files to avoid repeated API calls
-        organization_id = await self._get_organization_id(selected_sharepoint_site_id)
-        if not organization_id:
-            logger.error(
-                'cannot_upload_files_no_organization_id',
-                selected_sharepoint_site_id=selected_sharepoint_site_id,
-            )
-            return 0, 0
-
-        # Batch-fetch existing documents to check for unchanged files
-        existing_docs = await self._fetch_existing_documents_for_site(
-            selected_sharepoint_site_id
-        )
-
-        async with self._get_http_session() as session:
-            for file_meta in files:
-                job_id = None
-                try:
-                    # Check if the file is unchanged since last sync using DB metadata
-                    last_modified_iso = (
-                        file_meta.last_modified.isoformat()
-                        if file_meta.last_modified
-                        else None
-                    )
-                    existing_doc = existing_docs.get(file_meta.name)
-                    if existing_doc and last_modified_iso:
-                        stored_metadata = existing_doc.get('metadata') or {}
-                        stored_last_modified = stored_metadata.get(
-                            'lastModifiedDateTime'
-                        )
-                        if stored_last_modified == last_modified_iso:
-                            skipped_count += 1
-                            logger.info(
-                                'file_unchanged_skipping',
-                                file_name=file_meta.name,
-                                last_modified=last_modified_iso,
-                            )
-                            continue
-
-                    # Download file from SharePoint
-                    file_content, file_hash = await self._download_file_from_sharepoint(
-                        session, file_meta, headers
-                    )
-
-                    # Create document and job BEFORE uploading to S3
-                    # Core API generates and returns the S3 key
-                    job_id, s3_key = await self._create_pending_upload_job(
-                        file_meta,
-                        file_hash,
-                        selected_sharepoint_site_id,
-                        organization_id,
-                        parent_job_id,
-                    )
-
-                    # Skip upload if job creation failed
-                    if not job_id or not s3_key:
-                        logger.error(
-                            'skipping_s3_upload_job_creation_failed',
-                            file_name=file_meta.name,
-                            selected_sharepoint_site_id=selected_sharepoint_site_id,
-                        )
-                        continue
-
-                    # Upload to S3 with lastModified metadata for future skip checks
-                    s3_metadata = (
-                        {'sharepoint_last_modified': last_modified_iso}
-                        if last_modified_iso
-                        else None
-                    )
-
-                    success = await self._upload_to_s3(
-                        file_content, s3_key, metadata=s3_metadata
-                    )
-
-                    if success:
-                        uploaded_count += 1
-                        logger.info(
-                            'file_uploaded_to_s3',
-                            file_name=file_meta.name,
-                            s3_key=s3_key,
-                            size=file_meta.size,
-                            file_hash=file_hash,
-                        )
-                        # Mark upload job as COMPLETED — the upload phase is
-                        # done. This is safe because the UPLOADING phase's
-                        # COMPLETED status no longer transitions the document
-                        # (the PROCESSING child job handles UPLOADING →
-                        # PROCESSING via its IN_PROGRESS status).
-                        await self._safe_update_job_status(job_id, 'COMPLETED')
-                    else:
-                        await self._safe_update_job_status(
-                            job_id, 'FAILED', 'S3 upload failed'
-                        )
-
-                except TokenExpiredError:
-                    # Token expired - propagate to trigger retry with fresh token
-                    logger.warning(
-                        'token_expired_during_file_processing',
-                        file_name=file_meta.name,
-                        files_processed=uploaded_count,
-                    )
-                    raise
-                except Exception as e:
-                    logger.exception(
-                        'file_upload_error',
-                        file_name=file_meta.name,
-                        error=str(e),
-                    )
-                    await self._safe_update_job_status(job_id, 'FAILED', str(e))
-                    # Continue with next file
-
-            return uploaded_count, skipped_count
-
-    def _ensure_s3_session(self) -> None:
-        """Create S3 session if it doesn't exist."""
-        if not self.s3_session:
-            self.s3_session = aioboto3.Session(
-                region_name=settings.AWS_REGION,
-            )
-
-    async def _download_file_from_sharepoint(
-        self,
-        session: aiohttp.ClientSession,
-        file_meta: FileMetadata,
-        headers: dict,
-    ) -> tuple[bytes, str]:
-        """
-        Download a file from SharePoint.
-
-        Args:
-            session: HTTP session
-            file_meta: File metadata
-            headers: Authorization headers
-
-        Returns:
-            Tuple of (file_content, file_hash)
-
-        Raises:
-            TokenExpiredError: If token is expired
-        """
-        async with session.get(file_meta.download_url, headers=headers) as response:
-            self._check_response_auth(response)
-
-            if response.status != HTTP_OK:
-                logger.error(
-                    'file_download_failed',
-                    file_name=file_meta.name,
-                    status=response.status,
-                )
-                msg = f'Failed to download file: {response.status}'
-                raise MicrosoftAPIError(msg)
-
-            file_content = await response.read()
-
-        file_hash = calculate_file_hash(file_content)
-        return file_content, file_hash
-
     async def _get_organization_id(
         self, selected_sharepoint_site_id: str
     ) -> str | None:
-        """
-        Get organization ID for a SharePoint site.
-
-        Args:
-            selected_sharepoint_site_id: Database UUID for SharePoint site
-
-        Returns:
-            Organization ID if found, None otherwise
-        """
+        """Get organization ID for a SharePoint site."""
         try:
             site_response = await self.core_api_client.get(
                 endpoint=f'/api/v1/sharepoint/sites/{selected_sharepoint_site_id}'
@@ -910,31 +289,14 @@ class SharePointSyncService:
         organization_id: str,
         parent_job_id: str | None,
     ) -> tuple[str | None, str | None]:
-        """
-        Create document and pending upload job atomically BEFORE uploading to S3.
-        Uses the atomic Core API endpoint to ensure both are created together.
-        The Core API generates the S3 key using the document ID.
-
-        Args:
-            file_meta: File metadata
-            file_hash: SHA256 hash of file
-            selected_sharepoint_site_id: Database UUID for SharePoint site
-            organization_id: Organization ID for the SharePoint site
-            parent_job_id: Optional parent job ID
-
-        Returns:
-            Tuple of (job_id, s3_key) if created, (None, None) otherwise
-        """
+        """Create document and pending upload job atomically BEFORE uploading to S3."""
         if not parent_job_id:
             return None, None
 
         try:
-            # Use atomic endpoint to create document and job together
-            # s3Key is intentionally omitted — Core API generates it using document ID
             response = await self.core_api_client.post(
                 endpoint='/api/v1/internal/documents/create-with-job',
                 data={
-                    # Document data
                     'originalName': file_meta.name,
                     'filesize': file_meta.size,
                     'mimeType': file_meta.mime_type or 'application/octet-stream',
@@ -952,7 +314,6 @@ class SharePointSyncService:
                         else None,
                         'sharepointWebUrl': file_meta.web_url,
                     },
-                    # Job data
                     'parentJobId': parent_job_id,
                     'jobStatus': 'PENDING',
                     'jobName': f'Upload: {file_meta.name}',
@@ -982,7 +343,6 @@ class SharePointSyncService:
                 file_name=file_meta.name,
                 error=str(e),
             )
-            # Don't fail the upload if job creation fails
             return None, None
 
         return None, None
@@ -993,40 +353,10 @@ class SharePointSyncService:
         status: str,
         error_message: str | None = None,
     ) -> None:
-        """
-        Safely update job status, handling errors gracefully.
-
-        Args:
-            job_id: Job ID to update (None is safely handled)
-            status: New status (COMPLETED, FAILED, etc.)
-            error_message: Optional error message for failed jobs
-        """
+        """Safely update job status, handling errors gracefully."""
         if not job_id:
             return
 
-        try:
-            await self._update_job_status(job_id, status, error_message)
-        except Exception as update_error:
-            logger.exception(
-                'job_status_update_failed',
-                job_id=job_id,
-                error=str(update_error),
-            )
-
-    async def _update_job_status(
-        self,
-        job_id: str,
-        status: str,
-        error_message: str | None = None,
-    ) -> None:
-        """
-        Update job status in Core API.
-
-        Args:
-            job_id: Job ID to update
-            status: New status (COMPLETED, FAILED, etc.)
-            error_message: Optional error message for failed jobs
-        """
         try:
             payload: dict[str, Any] = {'status': status}
             if status == 'FAILED' and error_message:
@@ -1052,8 +382,15 @@ class SharePointSyncService:
                 status=status,
                 error=str(e),
             )
-            # Re-raise so _safe_update_job_status can handle it
-            raise
+
+    # ------------------------------------------------------------------
+    # S3 upload
+    # ------------------------------------------------------------------
+
+    def _ensure_s3_session(self) -> None:
+        """Create S3 session if it doesn't exist."""
+        if not self._s3_session:
+            self._s3_session = aioboto3.Session(region_name=settings.AWS_REGION)
 
     async def _upload_to_s3(
         self,
@@ -1061,18 +398,8 @@ class SharePointSyncService:
         s3_key: str,
         metadata: dict[str, str] | None = None,
     ) -> bool:
-        """
-        Upload file content to S3.
-
-        Args:
-            file_content: File bytes
-            s3_key: S3 object key
-            metadata: Optional custom metadata to store with the object
-
-        Returns:
-            True if successful, False otherwise
-        """
-        if self.s3_session is None:
+        """Upload file content to S3."""
+        if self._s3_session is None:
             logger.error('s3_session_not_initialized', s3_key=s3_key)
             return False
 
@@ -1085,14 +412,133 @@ class SharePointSyncService:
             if metadata:
                 put_kwargs['Metadata'] = metadata
 
-            async with self.s3_session.client('s3') as s3:
+            async with self._s3_session.client('s3') as s3:
                 await s3.put_object(**put_kwargs)
         except Exception as e:
-            logger.exception(
-                's3_upload_error',
-                s3_key=s3_key,
-                error=str(e),
-            )
+            logger.exception('s3_upload_error', s3_key=s3_key, error=str(e))
             return False
         else:
             return True
+
+    # ------------------------------------------------------------------
+    # File upload pipeline
+    # ------------------------------------------------------------------
+
+    async def _upload_files_to_s3(
+        self,
+        files: list[FileMetadata],
+        access_token: str,
+        selected_sharepoint_site_id: str,
+        parent_job_id: str | None = None,
+    ) -> tuple[int, int]:
+        """Upload files to S3 with streaming to avoid memory issues.
+
+        Skips files whose ``lastModifiedDateTime`` has not changed since the
+        previous sync (compared via document metadata in the database).
+        """
+        uploaded_count = 0
+        skipped_count = 0
+        headers = {'Authorization': f'Bearer {access_token}'}
+
+        self._ensure_s3_session()
+
+        organization_id = await self._get_organization_id(selected_sharepoint_site_id)
+        if not organization_id:
+            logger.error(
+                'cannot_upload_files_no_organization_id',
+                selected_sharepoint_site_id=selected_sharepoint_site_id,
+            )
+            return 0, 0
+
+        existing_docs = await self._fetch_existing_documents_for_site(
+            selected_sharepoint_site_id
+        )
+
+        async with self.graph_client._get_http_session() as session:
+            for file_meta in files:
+                job_id = None
+                try:
+                    # Check if the file is unchanged since last sync
+                    last_modified_iso = (
+                        file_meta.last_modified.isoformat()
+                        if file_meta.last_modified
+                        else None
+                    )
+                    existing_doc = existing_docs.get(file_meta.name)
+                    if existing_doc and last_modified_iso:
+                        stored_metadata = existing_doc.get('metadata') or {}
+                        stored_last_modified = stored_metadata.get(
+                            'lastModifiedDateTime'
+                        )
+                        if stored_last_modified == last_modified_iso:
+                            skipped_count += 1
+                            logger.info(
+                                'file_unchanged_skipping',
+                                file_name=file_meta.name,
+                                last_modified=last_modified_iso,
+                            )
+                            continue
+
+                    # Download file from SharePoint
+                    file_content, file_hash = await self.graph_client.download_file(
+                        session, file_meta, headers
+                    )
+
+                    # Create document and job BEFORE uploading to S3
+                    job_id, s3_key = await self._create_pending_upload_job(
+                        file_meta,
+                        file_hash,
+                        selected_sharepoint_site_id,
+                        organization_id,
+                        parent_job_id,
+                    )
+
+                    if not job_id or not s3_key:
+                        logger.error(
+                            'skipping_s3_upload_job_creation_failed',
+                            file_name=file_meta.name,
+                            selected_sharepoint_site_id=selected_sharepoint_site_id,
+                        )
+                        continue
+
+                    s3_metadata = (
+                        {'sharepoint_last_modified': last_modified_iso}
+                        if last_modified_iso
+                        else None
+                    )
+
+                    success = await self._upload_to_s3(
+                        file_content, s3_key, metadata=s3_metadata
+                    )
+
+                    if success:
+                        uploaded_count += 1
+                        logger.info(
+                            'file_uploaded_to_s3',
+                            file_name=file_meta.name,
+                            s3_key=s3_key,
+                            size=file_meta.size,
+                            file_hash=file_hash,
+                        )
+                        await self._safe_update_job_status(job_id, 'COMPLETED')
+                    else:
+                        await self._safe_update_job_status(
+                            job_id, 'FAILED', 'S3 upload failed'
+                        )
+
+                except TokenExpiredError:
+                    logger.warning(
+                        'token_expired_during_file_processing',
+                        file_name=file_meta.name,
+                        files_processed=uploaded_count,
+                    )
+                    raise
+                except Exception as e:
+                    logger.exception(
+                        'file_upload_error',
+                        file_name=file_meta.name,
+                        error=str(e),
+                    )
+                    await self._safe_update_job_status(job_id, 'FAILED', str(e))
+
+            return uploaded_count, skipped_count

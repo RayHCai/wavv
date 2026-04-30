@@ -7,6 +7,7 @@ import structlog
 from app.handlers.handler_utils import extract_message
 from app.handlers.protocol import ProcessingResult
 from app.schemas.sharepoint import SharePointSyncMessage
+from app.services.core_api_client import CoreAPIClient
 from app.services.sharepoint_sync_service import (
     SharePointSyncService,
     TokenFetchError,
@@ -26,6 +27,9 @@ class SharePointSyncHandler:
     Handler for SharePoint sync messages received via SQS.
     Implements the MessageHandlerProtocol.
     """
+
+    def __init__(self, core_api_client: CoreAPIClient | None = None) -> None:
+        self._core_api_client = core_api_client
 
     async def handle_message(self, message_body: dict[str, Any]) -> ProcessingResult:
         """
@@ -63,8 +67,7 @@ class SharePointSyncHandler:
             parent_job_id=parent_job_id,
         )
 
-        # Create service instance
-        sync_service = SharePointSyncService()
+        sync_service = SharePointSyncService(core_api_client=self._core_api_client)
 
         try:
             # Perform sync - the service will fetch the token from Core API

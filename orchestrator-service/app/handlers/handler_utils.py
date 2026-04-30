@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, TypeVar
+from typing import Any
 
 import structlog
 from pydantic import BaseModel
@@ -13,8 +13,6 @@ from app.schemas.base import WorkerDocumentMessage
 from app.services.worker_service_client import WorkerServiceClient
 
 logger = structlog.get_logger()
-
-T = TypeVar('T', bound=WorkerDocumentMessage)
 
 
 def is_successful_response(response: dict[str, Any]) -> bool:
@@ -83,12 +81,13 @@ class WorkerForwardHandler:
     def __init__(
         self,
         *,
-        schema: type[T],
+        schema: type[WorkerDocumentMessage],
         endpoint: str,
         label: str,
         message_type: str,
         operation: str,
         extra_payload: dict[str, Any] | None = None,
+        worker_service_client: WorkerServiceClient | None = None,
     ):
         self.schema = schema
         self.endpoint = endpoint
@@ -96,7 +95,7 @@ class WorkerForwardHandler:
         self.message_type = message_type
         self.operation = operation
         self.extra_payload = extra_payload or {}
-        self.worker_client = WorkerServiceClient()
+        self.worker_client = worker_service_client or WorkerServiceClient()
 
         # Pre-compute log event names to avoid f-strings in logger calls (G004)
         self._event_processing = f'processing_{label}_request'

@@ -23,10 +23,13 @@ class DeletionHandler:
     Implements the MessageHandlerProtocol.
     """
 
-    def __init__(self):
-        """Initialize the deletion handler with service clients."""
-        self.worker_client = WorkerServiceClient()
-        self.core_api_client = CoreAPIClient()
+    def __init__(
+        self,
+        core_api_client: CoreAPIClient | None = None,
+        worker_service_client: WorkerServiceClient | None = None,
+    ):
+        self.worker_client = worker_service_client or WorkerServiceClient()
+        self.core_api_client = core_api_client or CoreAPIClient()
 
     async def handle_message(self, message_body: dict[str, Any]) -> ProcessingResult:
         """

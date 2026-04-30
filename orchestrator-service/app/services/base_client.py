@@ -117,15 +117,6 @@ class BaseAPIClient:
         """Make a GET request."""
         return await self.make_request(endpoint, 'GET', params=params)
 
-    async def put(
-        self,
-        endpoint: str,
-        data: dict[str, Any],
-        params: dict[str, str] | None = None,
-    ) -> dict[str, Any]:
-        """Make a PUT request."""
-        return await self.make_request(endpoint, 'PUT', data, params)
-
     async def delete(
         self, endpoint: str, params: dict[str, str] | None = None
     ) -> dict[str, Any]:
