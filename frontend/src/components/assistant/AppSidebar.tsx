@@ -63,6 +63,7 @@ import {
     User,
     Home,
     Inbox,
+    BookOpen,
     Folder,
     ChevronRight,
     LayoutList,
@@ -595,6 +596,12 @@ export function AppSidebar() {
             label: 'Inbox',
             onClick: () => router.push('/inbox'),
             isActive: pathname === '/inbox',
+        },
+        {
+            icon: BookOpen,
+            label: 'Tax Library',
+            onClick: () => router.push('/tax-library'),
+            isActive: pathname === '/tax-library',
         },
     ];
 
