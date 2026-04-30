@@ -145,36 +145,27 @@ class CoreAPIClient:
     async def get_document_ocr_download_url(self, document_id: str) -> dict[str, Any]:
         return await self._get(f'documents/{document_id}/ocr-download-url')
 
-    # ── Projects ────────────────────────────────────────────────────────
+    # ── PM Search & Focused Fetch ────────────────────────────────────────
 
-    async def get_projects(self, workspace_id: str) -> dict[str, Any]:
-        return await self._get(f'projects/workspace/{workspace_id}')
+    async def pm_search(
+        self,
+        query: str,
+        entity_type: str | None = None,
+        project_id: str | None = None,
+        limit: int | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, str] = {'q': query}
+        if entity_type:
+            params['entity_type'] = entity_type
+        if project_id:
+            params['project_id'] = project_id
+        if limit is not None:
+            params['limit'] = str(limit)
+        qs = '&'.join(f'{k}={v}' for k, v in params.items())
+        return await self._get(f'pm/search?{qs}')
 
-    async def get_project(self, project_id: str) -> dict[str, Any]:
-        return await self._get(f'projects/{project_id}')
-
-    # ── Tasks ───────────────────────────────────────────────────────────
-
-    async def get_tasks(self, project_id: str) -> dict[str, Any]:
-        return await self._get(f'projects/{project_id}/tasks')
-
-    async def get_task(self, project_id: str, task_id: str) -> dict[str, Any]:
-        return await self._get(f'projects/{project_id}/tasks/{task_id}')
-
-    # ── Sections ─────────────────────────────────────────────────────────
-
-    async def get_sections(self, project_id: str) -> dict[str, Any]:
-        return await self._get(f'projects/{project_id}/sections')
-
-    # ── Task Comments ────────────────────────────────────────────────────
-
-    async def get_task_comments(self, project_id: str, task_id: str) -> dict[str, Any]:
-        return await self._get(f'projects/{project_id}/tasks/{task_id}/comments')
-
-    # ── Project Members ──────────────────────────────────────────────────
-
-    async def get_project_members(self, project_id: str) -> dict[str, Any]:
-        return await self._get(f'projects/{project_id}/members')
+    async def pm_get_entity(self, entity_type: str, entity_id: str) -> dict[str, Any]:
+        return await self._get(f'pm/entity?type={entity_type}&id={entity_id}')
 
     # ── RAG Retrieval ────────────────────────────────────────────────────
 

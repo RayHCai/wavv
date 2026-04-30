@@ -15,9 +15,9 @@ mcp = FastMCP(
     'wavv',
     instructions=(
         'WAVV platform tools. Use document tools to inspect and download '
-        'documents and OCR text. Use project and task tools to manage '
-        'project-management workflows (listing, viewing, and updating projects '
-        'and tasks).'
+        'documents and OCR text. Use search_project_management to find '
+        'projects, tasks, and comments by keyword, then get_pm_entity to '
+        'drill into individual items.'
     ),
     transport_security=TransportSecuritySettings(
         enable_dns_rebinding_protection=True,
@@ -152,64 +152,62 @@ async def get_document_ocr_download_url(document_id: str) -> str:
     """
 
 
-# ── Project Management Tools ────────────────────────────────────────────
+# ── PM Search & Focused Fetch ──────────────────────────────────────────
 
 
-@_mcp_tool('get_projects')
-async def list_projects(workspace_id: str) -> str:
-    """List all projects in a workspace. Returns project IDs, names, and summary
-    info. Use this to discover available projects before drilling into tasks."""
+@_mcp_tool('pm_search')
+async def search_project_management(
+    query: str,
+    entity_type: str | None = None,
+    project_id: str | None = None,
+    limit: int | None = None,
+) -> str:
+    """Search across all project management data — projects, tasks, and
+    comments — using full-text search with relevance ranking.
+
+    Returns a ranked list of matches, each with: entity_type, entity_id,
+    title, highlighted snippet, relevance rank, parent project_id,
+    project_name, and a metadata object with type-specific fields.
+
+    Use this to find PM items without knowing exact IDs or navigating the
+    project hierarchy.  Supports natural search operators:
+    "budget OR forecast", "tax -state", "\"exact phrase\"".
+
+    Args:
+        query: Search text. Supports OR, exclusion (-), and quoted phrases.
+        entity_type: Optional filter — "project", "task", or "comment".
+            Omit to search all entity types at once.
+        project_id: Optional — scope results to a single project.
+        limit: Maximum number of results (default 20, max 100).
+    """
 
 
-@_mcp_tool()
-async def get_project(project_id: str) -> str:
-    """Get full details for a project, including its name, description, members,
-    and configuration."""
+@_mcp_tool('pm_get_entity')
+async def get_pm_entity(entity_type: str, entity_id: str) -> str:
+    """Fetch a focused, human-readable view of a single PM entity.
 
+    Supported entity_type values:
 
-# ── Task Management Tools ───────────────────────────────────────────────
+    - "project" — returns name, description, archive/lock status, sections,
+      members (name + email + role), custom field definitions, and task count.
 
+    - "task" — returns name, description, task number, project name, section
+      name, due date, approval status, resolved custom fields as readable
+      key-value pairs (e.g. {"Assignee": "Jane Smith", "Priority": "High"}),
+      linked files, comment count, and timestamps.
 
-@_mcp_tool('get_tasks')
-async def list_tasks(project_id: str) -> str:
-    """List all tasks in a project. Returns task IDs, titles, statuses, and
-    assignees. Use this to get an overview of work items in a project."""
+    - "comment" — returns full comment text, author name, resolved status,
+      parent task and project names, and all reply threads with authors.
 
+    - "task_comments" — pass a task ID as entity_id to get ALL top-level
+      comments for that task with author names, timestamps, resolved status,
+      and reply counts.
 
-@_mcp_tool()
-async def get_task(project_id: str, task_id: str) -> str:
-    """Get full details for a task, including its title, description, status,
-    assignee, due date, and linked documents."""
-
-
-# ── Section Tools ──────────────────────────────────────────────────
-
-
-@_mcp_tool('get_sections')
-async def list_sections(project_id: str) -> str:
-    """List all sections (columns) in a project. Returns section IDs, names,
-    colors, and ordering. Use this to understand how tasks are organized
-    within a project."""
-
-
-# ── Comment Tools ──────────────────────────────────────────────────
-
-
-@_mcp_tool('get_task_comments')
-async def list_task_comments(project_id: str, task_id: str) -> str:
-    """List all comments on a task, including replies and reactions.
-    Returns comment text, author, timestamps, resolved status, and
-    linked files. Use this to review discussion threads on a task."""
-
-
-# ── Member Tools ───────────────────────────────────────────────────
-
-
-@_mcp_tool('get_project_members')
-async def list_project_members(project_id: str) -> str:
-    """List all members of a project with their roles. Returns user IDs,
-    names, and membership roles (OWNER, MEMBER, GUEST). Use this to see
-    who has access to a project and their permission levels."""
+    Args:
+        entity_type: One of "project", "task", "comment", "task_comments".
+        entity_id: The ID of the entity (or task ID when type is
+            "task_comments").
+    """
 
 
 # ── RAG Retrieval ───────────────────────────────────────────────────────
