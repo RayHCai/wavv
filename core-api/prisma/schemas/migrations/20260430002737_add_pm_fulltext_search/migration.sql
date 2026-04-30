@@ -2,30 +2,30 @@
 -- and a unified search function.
 
 -- Generated tsvector columns (weighted: A = name/title, B = description/body)
-ALTER TABLE "Project"
+ALTER TABLE "projects"
   ADD COLUMN search_vector tsvector
   GENERATED ALWAYS AS (
     setweight(to_tsvector('english', coalesce("name", '')), 'A') ||
     setweight(to_tsvector('english', coalesce("description", '')), 'B')
   ) STORED;
 
-ALTER TABLE "Task"
+ALTER TABLE "tasks"
   ADD COLUMN search_vector tsvector
   GENERATED ALWAYS AS (
     setweight(to_tsvector('english', coalesce("name", '')), 'A') ||
     setweight(to_tsvector('english', coalesce("description", '')), 'B')
   ) STORED;
 
-ALTER TABLE "TaskComment"
+ALTER TABLE "task_comments"
   ADD COLUMN search_vector tsvector
   GENERATED ALWAYS AS (
     to_tsvector('english', coalesce("comment", ''))
   ) STORED;
 
 -- GIN indexes for fast @@ lookups
-CREATE INDEX idx_project_search ON "Project" USING GIN (search_vector);
-CREATE INDEX idx_task_search ON "Task" USING GIN (search_vector);
-CREATE INDEX idx_comment_search ON "TaskComment" USING GIN (search_vector);
+CREATE INDEX idx_project_search ON "projects" USING GIN (search_vector);
+CREATE INDEX idx_task_search ON "tasks" USING GIN (search_vector);
+CREATE INDEX idx_comment_search ON "task_comments" USING GIN (search_vector);
 
 -- Unified search function across projects, tasks, and comments.
 -- ts_headline is only called on the final top-N rows to avoid performance issues.
@@ -68,7 +68,7 @@ BEGIN
         'isArchived', p."isArchived",
         'isLocked', p."isLocked"
       ) AS metadata
-    FROM "Project" p
+    FROM "projects" p
     WHERE p."organizationId" = p_org_id
       AND p.search_vector @@ tsq
       AND (p_entity_type IS NULL OR p_entity_type = 'project')
@@ -91,8 +91,8 @@ BEGIN
         'approvalStatus', t."approvalStatus",
         'dueAt', t."dueAt"
       )
-    FROM "Task" t
-    JOIN "Project" proj ON proj.id = t."projectId"
+    FROM "tasks" t
+    JOIN "projects" proj ON proj.id = t."projectId"
     WHERE proj."organizationId" = p_org_id
       AND t.search_vector @@ tsq
       AND (p_entity_type IS NULL OR p_entity_type = 'task')
@@ -114,9 +114,9 @@ BEGIN
         'taskName', t2.name,
         'resolved', c.resolved
       )
-    FROM "TaskComment" c
-    JOIN "Task" t2 ON t2.id = c."parentTaskId"
-    JOIN "Project" proj2 ON proj2.id = t2."projectId"
+    FROM "task_comments" c
+    JOIN "tasks" t2 ON t2.id = c."parentTaskId"
+    JOIN "projects" proj2 ON proj2.id = t2."projectId"
     WHERE proj2."organizationId" = p_org_id
       AND c.search_vector @@ tsq
       AND (p_entity_type IS NULL OR p_entity_type = 'comment')
