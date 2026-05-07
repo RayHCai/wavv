@@ -158,10 +158,10 @@ export function ProjectGuestsTab({ project }: ProjectGuestsTabProps) {
     return (
         <>
             {/* Invite Guest Form */}
-            <div className="bg-card rounded-xl shadow-sm overflow-hidden mb-4 border border-gray-200">
+            <div className="bg-card rounded-lg shadow-sm overflow-hidden mb-4 border border-gray-200">
                 <div className="p-5">
                     <div className="flex items-start gap-4">
-                        <div className="w-12 h-12 rounded-xl bg-gray-50 flex items-center justify-center shrink-0">
+                        <div className="w-12 h-12 rounded-md bg-gray-50 flex items-center justify-center shrink-0">
                             <UserPlus className="h-5 w-5 text-gray-500" />
                         </div>
                         <div className="flex-1 min-w-0">
@@ -181,7 +181,7 @@ export function ProjectGuestsTab({ project }: ProjectGuestsTabProps) {
                                         onChange={(e) =>
                                             setInviteEmail(e.target.value)
                                         }
-                                        className="flex-1 h-9 rounded-xl border-[1.5px] border-gray-200 text-[12px]"
+                                        className="flex-1 h-9 rounded-md border-[1.5px] border-gray-200 text-[12px]"
                                         required
                                     />
                                     <Input
@@ -191,7 +191,7 @@ export function ProjectGuestsTab({ project }: ProjectGuestsTabProps) {
                                             setInviteExpiry(e.target.value)
                                         }
                                         min={minDate}
-                                        className="w-40 h-9 rounded-xl border-[1.5px] border-gray-200 text-[12px] tabular-nums"
+                                        className="w-40 h-9 rounded-md border-[1.5px] border-gray-200 text-[12px] tabular-nums"
                                         required
                                     />
                                 </div>
@@ -204,7 +204,7 @@ export function ProjectGuestsTab({ project }: ProjectGuestsTabProps) {
                                         !inviteEmail.trim() ||
                                         !inviteExpiry
                                     }
-                                    className="rounded-xl h-8 text-[11px] cursor-pointer"
+                                    className="rounded-md h-8 text-[11px] cursor-pointer"
                                 >
                                     {isInviting ? (
                                         <>
@@ -223,7 +223,7 @@ export function ProjectGuestsTab({ project }: ProjectGuestsTabProps) {
 
             {/* Pending Guest Requests */}
             {guestRequests.length > 0 && (
-                <div className="bg-card rounded-xl shadow-sm overflow-hidden mb-4 border border-gray-200">
+                <div className="bg-card rounded-lg shadow-sm overflow-hidden mb-4 border border-gray-200">
                     <div className="px-5 py-3 border-b border-[color:var(--gray-100)]">
                         <h4 className="text-[11px] font-semibold text-amber-700 uppercase tracking-[0.2em]">
                             Pending Requests ({guestRequests.length})
@@ -233,7 +233,7 @@ export function ProjectGuestsTab({ project }: ProjectGuestsTabProps) {
                         {guestRequests.map((request) => (
                             <div
                                 key={request.id}
-                                className="flex items-center justify-between p-4 rounded-xl hover:bg-gray-50 transition-colors"
+                                className="flex items-center justify-between p-4 rounded-md hover:bg-gray-50 transition-colors"
                             >
                                 <div className="flex items-center gap-3 flex-1 min-w-0">
                                     <div className="h-10 w-10 rounded-full bg-amber-50 flex items-center justify-center shrink-0">
@@ -265,7 +265,7 @@ export function ProjectGuestsTab({ project }: ProjectGuestsTabProps) {
                                         disabled={
                                             approvingRequestId === request.id
                                         }
-                                        className="rounded-lg h-7 text-[10px] cursor-pointer"
+                                        className="rounded-md h-7 text-[10px] cursor-pointer"
                                     >
                                         {approvingRequestId === request.id ? (
                                             <Loader2 className="h-3 w-3 animate-spin" />
@@ -282,7 +282,7 @@ export function ProjectGuestsTab({ project }: ProjectGuestsTabProps) {
                                         disabled={
                                             rejectingRequestId === request.id
                                         }
-                                        className="rounded-lg h-7 text-[10px] text-red-500 hover:text-red-600 hover:bg-red-50 cursor-pointer"
+                                        className="rounded-md h-7 text-[10px] text-red-500 hover:text-red-600 hover:bg-red-50 cursor-pointer"
                                     >
                                         {rejectingRequestId === request.id ? (
                                             <Loader2 className="h-3 w-3 animate-spin" />
@@ -298,7 +298,7 @@ export function ProjectGuestsTab({ project }: ProjectGuestsTabProps) {
             )}
 
             {/* Guest Access Links */}
-            <div className="bg-card rounded-xl shadow-sm overflow-hidden border border-gray-200">
+            <div className="bg-card rounded-lg shadow-sm overflow-hidden border border-gray-200">
                 {isLoadingInvites ? (
                     <div className="flex items-center justify-center py-12">
                         <Loader2 className="h-5 w-5 animate-spin text-gray-500" />
@@ -361,7 +361,7 @@ function GuestInviteRow({
     getStatusBadge: (status: string) => React.ReactNode;
 }) {
     return (
-        <div className="flex items-center justify-between p-4 rounded-xl hover:bg-gray-50 transition-colors">
+        <div className="flex items-center justify-between p-4 rounded-md hover:bg-gray-50 transition-colors">
             <div className="flex items-center gap-3 flex-1 min-w-0">
                 <div className="h-10 w-10 rounded-full bg-gray-50 flex items-center justify-center shrink-0">
                     <Send className="h-4 w-4 text-gray-500" />

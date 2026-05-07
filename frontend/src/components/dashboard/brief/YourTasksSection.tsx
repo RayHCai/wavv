@@ -102,7 +102,7 @@ export function YourTasksSection({
     return (
         <motion.section
             id="your-tasks"
-            className="border-b border-gray-200 pb-10"
+            className=""
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.45, ease: EASING, delay: 0.25 }}

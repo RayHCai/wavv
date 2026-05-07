@@ -13,7 +13,6 @@ import {
     CommandSeparator,
 } from '@/components/ui/command';
 import {
-    Folder,
     CheckSquare,
     MessageSquare,
     Settings,
@@ -21,18 +20,9 @@ import {
     Search,
 } from 'lucide-react';
 import { useChatPanel } from '@/contexts/ChatPanelContext';
-import {
-    workspaceApi,
-    projectApi,
-    taskApi,
-    workspaceUrlSegment,
-    type Workspace,
-    type Project,
-    type Task,
-} from '@/lib/api';
+import { projectApi, taskApi, type Project, type Task } from '@/lib/api';
 
 interface SearchResults {
-    workspaces: Workspace[];
     projects: Project[];
     tasks: Task[];
 }
@@ -41,7 +31,6 @@ export function UniversalSearch() {
     const [open, setOpen] = useState(false);
     const [query, setQuery] = useState('');
     const [results, setResults] = useState<SearchResults>({
-        workspaces: [],
         projects: [],
         tasks: [],
     });
@@ -70,25 +59,10 @@ export function UniversalSearch() {
                 const token = await getToken();
                 if (!token) return;
 
-                const workspacesRes = await workspaceApi.getWorkspaces(token);
+                const projectsRes = await projectApi.getAllProjects(token);
+                const allProjects: Project[] = projectsRes.data || [];
 
-                const allWorkspaces = workspacesRes.data || [];
-
-                // Fetch all projects in parallel across workspaces
-                const projectResults = await Promise.allSettled(
-                    allWorkspaces.map((ws: Workspace) =>
-                        projectApi.getProjectsByWorkspace(token, ws.id),
-                    ),
-                );
-
-                const allProjects: Project[] = [];
-                for (const result of projectResults) {
-                    if (result.status === 'fulfilled' && result.value.data) {
-                        allProjects.push(...result.value.data);
-                    }
-                }
-
-                // Fetch tasks in parallel across projects (limit to first 5 per workspace worth)
+                // Fetch tasks in parallel across projects (limit to first 15)
                 const projectsToFetch = allProjects.slice(0, 15);
                 const taskResults = await Promise.allSettled(
                     projectsToFetch.map((proj) =>
@@ -106,13 +80,6 @@ export function UniversalSearch() {
                 const q = searchQuery.toLowerCase();
 
                 setResults({
-                    workspaces: q
-                        ? allWorkspaces.filter(
-                              (w: Workspace) =>
-                                  w.name.toLowerCase().includes(q) ||
-                                  w.description?.toLowerCase().includes(q),
-                          )
-                        : allWorkspaces.slice(0, 5),
                     projects: q
                         ? allProjects.filter(
                               (p) =>
@@ -149,16 +116,13 @@ export function UniversalSearch() {
         router.push(path);
     };
 
-    const hasResults =
-        results.workspaces.length > 0 ||
-        results.projects.length > 0 ||
-        results.tasks.length > 0;
+    const hasResults = results.projects.length > 0 || results.tasks.length > 0;
 
     return (
         <>
             <CommandDialog open={open} onOpenChange={setOpen}>
                 <CommandInput
-                    placeholder="Search workspaces, projects, tasks..."
+                    placeholder="Search projects, tasks..."
                     value={query}
                     onValueChange={setQuery}
                 />
@@ -204,26 +168,6 @@ export function UniversalSearch() {
                                         <Settings className="mr-2 h-4 w-4 text-muted-foreground" />
                                         Settings
                                     </CommandItem>
-                                </CommandGroup>
-                            )}
-
-                            {/* Workspaces */}
-                            {results.workspaces.length > 0 && (
-                                <CommandGroup heading="Workspaces">
-                                    {results.workspaces.map((ws) => (
-                                        <CommandItem
-                                            key={ws.id}
-                                            value={`workspace-${ws.id}-${ws.name}`}
-                                            onSelect={() =>
-                                                navigate(
-                                                    `/workspaces/${workspaceUrlSegment(ws)}`,
-                                                )
-                                            }
-                                        >
-                                            <Folder className="mr-2 h-4 w-4 text-muted-foreground" />
-                                            <span>{ws.name}</span>
-                                        </CommandItem>
-                                    ))}
                                 </CommandGroup>
                             )}
 

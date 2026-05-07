@@ -9,17 +9,11 @@ import {
 } from 'react';
 import { useRouter } from 'next/navigation';
 
-export type ChatContextType =
-    | 'general'
-    | 'workspace'
-    | 'project'
-    | 'task'
-    | 'tax-library';
+export type ChatContextType = 'general' | 'project' | 'task' | 'tax-library';
 
 export interface PageChatContext {
     type: ChatContextType;
     /** IDs forwarded to the agent runtime via AgentTask.context jsonb */
-    workspaceId?: string;
     projectId?: string;
     taskId?: string;
     /** Human-readable label shown in the chat panel header */

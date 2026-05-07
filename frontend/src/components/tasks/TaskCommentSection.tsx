@@ -573,6 +573,7 @@ function CommentBubble({
     mentionableUsers = [],
     onDeleteReply,
     onUpdateReplyContent,
+    isProjectLocked = false,
 }: {
     comment: Comment;
     isResolutionTarget?: boolean;
@@ -583,6 +584,7 @@ function CommentBubble({
     mentionableUsers?: User[];
     onDeleteReply?: (replyId: string) => void;
     onUpdateReplyContent?: (replyId: string, content: string) => void;
+    isProjectLocked?: boolean;
 }) {
     const { getToken, userId } = useAuth();
     const [isEditing, setIsEditing] = useState(false);
@@ -793,8 +795,8 @@ function CommentBubble({
                 )}
             </div>
 
-            {/* Hover action pill – hidden for optimistic (unsaved) comments */}
-            {!isOptimistic && (
+            {/* Hover action pill – hidden for optimistic (unsaved) comments or locked projects */}
+            {!isOptimistic && !isProjectLocked && (
                 <div
                     className={cn(
                         'absolute right-0 top-0 z-10',
@@ -900,6 +902,7 @@ export function CommentThread({
     onDeleteRoot,
     onUpdateRootContent,
     onToggleResolved,
+    isProjectLocked = false,
 }: {
     comment: Comment;
     index: number;
@@ -911,6 +914,7 @@ export function CommentThread({
     onDeleteRoot?: (commentId: string) => void;
     onUpdateRootContent?: (commentId: string, content: string) => void;
     onToggleResolved?: (commentId: string, resolved: boolean) => void;
+    isProjectLocked?: boolean;
 }) {
     const { getToken, userId } = useAuth();
     const { user: currentUser } = useUser();
@@ -1326,7 +1330,7 @@ export function CommentThread({
                 </div>
 
                 {/* Hover actions for root comment – offset left of collapse button */}
-                {!isCollapsed && !isOptimistic && (
+                {!isCollapsed && !isOptimistic && !isProjectLocked && (
                     <div
                         className={cn(
                             'absolute right-12 top-2 z-10',
@@ -1456,6 +1460,7 @@ export function CommentThread({
                                         [replyId]: content,
                                     }))
                                 }
+                                isProjectLocked={isProjectLocked}
                             />
                         </div>
                     ))}
@@ -1507,7 +1512,7 @@ export function CommentThread({
                     )}
 
                     {/* Reply input */}
-                    {!isResolved && (
+                    {!isResolved && !isProjectLocked && (
                         <div
                             className="border-t border-[#e4e4e7]/40 px-4 py-2.5 cursor-text"
                             onClick={() => {

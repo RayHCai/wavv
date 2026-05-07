@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useCallback, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Loader2, Minimize2, Trash2 } from 'lucide-react';
 import { useChatPanel } from '@/contexts/ChatPanelContext';
@@ -33,8 +33,13 @@ export function ExpandedChatView({
         closeChat();
     }, [closeChat]);
 
+    const handleDeleteSuccess = useCallback(() => {
+        router.push('/chats');
+    }, [router]);
+
     const chat = useChatConversation({
         initialConversationId: urlConversationId,
+        onDeleteSuccess: handleDeleteSuccess,
     });
     const {
         conversationId,

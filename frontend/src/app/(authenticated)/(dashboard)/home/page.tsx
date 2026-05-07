@@ -10,17 +10,7 @@ import {
 } from '@/lib/api';
 import { getCached, setCached } from '@/lib/pageCache';
 import { DashboardHeader } from '@/components/dashboard/DashboardHeader';
-import {
-    BriefHeader,
-    OnThisPageNav,
-    UpNextSection,
-    DayAheadSection,
-    YourTasksSection,
-    WorthKnowingSection,
-    type UpNextMeeting,
-    type AgendaItem,
-    type NewsItem,
-} from '@/components/dashboard/brief';
+import { BriefHeader, YourTasksSection } from '@/components/dashboard/brief';
 
 const TASKS_PER_PAGE = 5;
 
@@ -30,57 +20,6 @@ type TaskPageData = {
 };
 
 const CACHE_KEY = 'dashboard';
-
-// ── Mock data (to be replaced with real calendar/news APIs) ──────────────────
-
-const MOCK_NEXT_MEETING: UpNextMeeting = {
-    id: '1',
-    title: 'Demo of AI tool',
-    time: '2:00',
-    duration: '1 hr 30 min',
-    minutesUntil: 18,
-    attendees: '5 guests (3 yes, 2 awaiting)',
-    platform: '[4C] Accounting East / [3L-1] Conference Room',
-};
-
-const MOCK_AGENDA: AgendaItem[] = [
-    {
-        id: '1',
-        time: '10:00',
-        title: 'Team standup',
-        attendees: 'Krish, Frank',
-        endTime: '10:30',
-        duration: '30m',
-        isPast: true,
-    },
-];
-
-const MOCK_NEWS: NewsItem[] = [
-    {
-        id: '1',
-        source: 'IRS Newsroom',
-        timeAgo: '2 hours ago',
-        title: 'Notice 2026-18 issued on \u00A7174 capitalization transition rules',
-        summary:
-            "Three of your entities are subject to the new transition timing. WAVV has prepared a run-ready analysis you can review before tomorrow's filings.",
-        affectsYou: true,
-        url: 'https://www.irs.gov/newsroom',
-    },
-    {
-        id: '2',
-        source: 'CT DRS',
-        timeAgo: '5h ago',
-        title: 'Connecticut updates P.L. 86-272 guidance for digital services',
-        url: '#',
-    },
-    {
-        id: '3',
-        source: 'Journal of Accountancy',
-        timeAgo: 'yesterday',
-        title: 'Big Four firms deepen agentic AI investments across advisory practices',
-        url: 'https://www.journalofaccountancy.com/news.html',
-    },
-];
 
 export default function HomePage() {
     const router = useRouter();
@@ -198,21 +137,17 @@ export default function HomePage() {
     };
 
     const userName = user?.firstName || 'User';
-    const meetingCount = MOCK_AGENDA.length + 1;
 
     return (
         <div className="flex flex-col h-full">
             <DashboardHeader />
 
-            <div className="flex-1 overflow-y-auto">
-                <div className="flex max-w-[960px] mx-auto px-4 sm:px-6 md:px-8 pt-6 sm:pt-8 md:pt-10 pb-12 md:pb-16 gap-8 lg:gap-16">
-                    {/* Main editorial column */}
-                    <div className="flex-1 min-w-0 max-w-[680px]">
+            <div className="flex-1 overflow-hidden">
+                <div className="max-w-[960px] mx-auto px-4 sm:px-6 md:px-8 pt-6 sm:pt-8 md:pt-10">
+                    <div className="max-w-[680px]">
                         <BriefHeader userName={userName} />
 
-                        <div className="space-y-8 md:space-y-10 mt-8 md:mt-10">
-                            <UpNextSection meeting={MOCK_NEXT_MEETING} />
-
+                        <div className="mt-6 md:mt-8">
                             <YourTasksSection
                                 tasks={tasks}
                                 onTaskClick={handleTaskClick}
@@ -222,25 +157,6 @@ export default function HomePage() {
                                 total={taskMeta.total}
                                 onPageChange={handleTaskPageChange}
                             />
-
-                            <DayAheadSection
-                                meetings={MOCK_AGENDA}
-                                totalMeetings={meetingCount}
-                                totalHours={3.5}
-                            />
-
-                            <WorthKnowingSection
-                                items={MOCK_NEWS}
-                                totalUpdates={3}
-                                affectsYouCount={1}
-                            />
-                        </div>
-                    </div>
-
-                    {/* Sticky right nav */}
-                    <div className="w-[140px] lg:w-[160px] shrink-0 hidden lg:block">
-                        <div className="sticky top-10">
-                            <OnThisPageNav />
                         </div>
                     </div>
                 </div>

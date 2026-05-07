@@ -65,66 +65,17 @@ export interface MeResponse {
     guestExpiresAt?: string | null;
 }
 
-export interface WorkspaceProject {
-    id: string;
-    order: number;
-    workspaceId: string;
-    projectId: string;
-    project: Project;
-    createdAt: string;
-}
-
-export interface Workspace {
-    id: string;
-    name: string;
-    description?: string;
-    isPersonal?: boolean;
-    ownerId: string;
-    owner?: {
-        id: string;
-        firstName?: string;
-        lastName?: string;
-        email: string;
-    };
-    createdAt: string;
-    updatedAt: string;
-    workspaceProjects?: WorkspaceProject[];
-    progress?: number;
-}
-
 // ─── Sidebar Types ──────────────────────────────────────────────────────────
-
-export interface SidebarProject {
-    order: number;
-    workspaceProjectId: string;
-    project: Project & { createdBy?: User };
-    isShared: boolean;
-}
-
-export interface SidebarWorkspace {
-    id: string;
-    name: string;
-    description?: string;
-    createdAt: string;
-    updatedAt: string;
-    projects: SidebarProject[];
-}
 
 export interface SidebarProjectItem {
     type: 'project';
     order: number;
-    workspaceProjectId: string;
+    membershipId: string;
     project: Project & { createdBy?: User };
     isShared: boolean;
 }
 
-export interface SidebarWorkspaceItem {
-    type: 'workspace';
-    order: number;
-    workspace: SidebarWorkspace;
-}
-
-export type SidebarItem = SidebarProjectItem | SidebarWorkspaceItem;
+export type SidebarItem = SidebarProjectItem;
 
 export interface Project {
     id: string;
@@ -138,21 +89,6 @@ export interface Project {
     updatedAt: string;
     owners: User[];
     members: User[];
-}
-
-/** Returns the URL segment for a workspace — always uses the real workspace ID */
-export function workspaceUrlSegment(workspace: Pick<Workspace, 'id'>): string {
-    return workspace.id;
-}
-
-/** Get a display name for a workspace owner, e.g. "John Smith" or falls back to email */
-export function getOwnerDisplayName(owner: {
-    firstName?: string;
-    lastName?: string;
-    email: string;
-}): string {
-    const name = [owner.firstName, owner.lastName].filter(Boolean).join(' ');
-    return name || owner.email;
 }
 
 export type DocumentSource =

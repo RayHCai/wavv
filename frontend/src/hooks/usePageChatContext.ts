@@ -15,13 +15,7 @@ export function usePageChatContext(context: PageChatContext) {
 
     const stableContext = useMemo(
         () => context,
-        [
-            context.type,
-            context.workspaceId,
-            context.projectId,
-            context.taskId,
-            context.label,
-        ],
+        [context.type, context.projectId, context.taskId, context.label],
     );
 
     useEffect(() => {

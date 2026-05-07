@@ -3,7 +3,6 @@
 import {
     CheckCircle2,
     MoreVertical,
-    Bell,
     Send,
     XCircle,
     RefreshCw,
@@ -33,8 +32,6 @@ export interface TaskRowActionsMenuProps {
     onShareTaskLink: (task: Task) => void;
     /** Optional: className for the trigger button */
     triggerClassName?: string;
-    /** Whether to show the Notify menu item (flat list shows it, grouped doesn't) */
-    showNotify?: boolean;
 }
 
 export function TaskRowActionsMenu({
@@ -49,7 +46,6 @@ export function TaskRowActionsMenu({
     onReopenTask,
     onShareTaskLink,
     triggerClassName = 'h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity text-[#a1a1aa] hover:text-[#1a1a2e]',
-    showNotify = false,
 }: TaskRowActionsMenuProps) {
     return (
         <DropdownMenu>
@@ -64,20 +60,6 @@ export function TaskRowActionsMenu({
                 </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-                {showNotify && (
-                    <DropdownMenuItem
-                        onClick={(e) => {
-                            e.stopPropagation();
-                            // Placeholder for future notification feature
-                            import('sonner').then(({ toast }) => {
-                                toast.info('Task notifications coming soon');
-                            });
-                        }}
-                    >
-                        <Bell className="h-4 w-4 mr-2" />
-                        Notify
-                    </DropdownMenuItem>
-                )}
                 {!readOnly &&
                     (() => {
                         const effStatus = effectiveStatus;

@@ -7,9 +7,7 @@ import {
     Upload,
     FileText,
     Check,
-    Edit2,
     Trash2,
-    Copy,
     Paperclip,
     SlidersHorizontal,
     ArrowUp,
@@ -18,7 +16,6 @@ import {
     Lock,
     Send,
     RefreshCw,
-    Bell,
     X,
     XCircle,
     Link2,
@@ -299,7 +296,7 @@ export function TaskDetailView({
     const descRef = useRef<HTMLTextAreaElement>(null);
 
     // Watch/notify state
-    const [isWatching, setIsWatching] = useState(false);
+    const [_isWatching, setIsWatching] = useState(false);
     const [isPropertiesSidebarOpen, setIsPropertiesSidebarOpen] =
         useState(true);
 
@@ -518,22 +515,6 @@ export function TaskDetailView({
         }
     };
 
-    const handleCopyTask = async () => {
-        try {
-            const token = await getToken();
-            if (!token) {
-                toast.error('Authentication required');
-                return;
-            }
-            await taskApi.copyTask(token, task.projectId, task.id);
-            toast.success('Task copied successfully');
-            onUpdate?.();
-        } catch (error) {
-            console.error('Failed to copy task:', error);
-            toast.error('Failed to copy task');
-        }
-    };
-
     const handleSubmitTask = async () => {
         const prevStatus = task.approvalStatus;
         setLocalApprovalStatus('IN_REVIEW');
@@ -717,68 +698,6 @@ export function TaskDetailView({
                             </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
-                            <DropdownMenuItem
-                                onClick={() => dialogs.openEdit()}
-                                disabled={isLocked}
-                            >
-                                <Edit2 className="h-4 w-4 mr-2" />
-                                Edit Task
-                                {isLocked && (
-                                    <Lock className="h-3 w-3 ml-auto text-[#a1a1aa]" />
-                                )}
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                                onClick={handleCopyTask}
-                                disabled={isLocked}
-                            >
-                                <Copy className="h-4 w-4 mr-2" />
-                                Copy Task
-                                {isLocked && (
-                                    <Lock className="h-3 w-3 ml-auto text-[#a1a1aa]" />
-                                )}
-                            </DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem
-                                onClick={async () => {
-                                    const token = await getToken();
-                                    if (!token) return;
-                                    setIsWatching((w) => !w);
-                                    try {
-                                        const res = await taskApi.toggleWatch(
-                                            token,
-                                            task.projectId,
-                                            task.id,
-                                        );
-                                        if (res.data)
-                                            setIsWatching(res.data.watching);
-                                    } catch {
-                                        setIsWatching((w) => !w);
-                                        toast.error(
-                                            'Failed to update notifications',
-                                        );
-                                    }
-                                }}
-                            >
-                                <Bell
-                                    className={cn(
-                                        'h-4 w-4 mr-2',
-                                        isWatching && 'fill-current',
-                                    )}
-                                />
-                                {isWatching ? 'Watching' : 'Notify'}
-                            </DropdownMenuItem>
-                            {canSubmit && (
-                                <>
-                                    <DropdownMenuSeparator />
-                                    <DropdownMenuItem
-                                        onClick={handleSubmitTask}
-                                        disabled={isApprovalLoading}
-                                    >
-                                        <Send className="h-4 w-4 mr-2" />
-                                        Submit for Review
-                                    </DropdownMenuItem>
-                                </>
-                            )}
                             {canForward && (
                                 <>
                                     <DropdownMenuSeparator />
@@ -828,7 +747,10 @@ export function TaskDetailView({
                                     Reopen Task
                                 </DropdownMenuItem>
                             )}
-                            <DropdownMenuSeparator />
+                            {(canForward ||
+                                canApprove ||
+                                canReject ||
+                                canReopen) && <DropdownMenuSeparator />}
                             <DropdownMenuItem
                                 onClick={() => {
                                     const url = `${window.location.origin}${window.location.pathname}?task=${task.slug ?? task.id}`;
@@ -1104,6 +1026,7 @@ export function TaskDetailView({
                                         projectId={task.projectId}
                                         onAttach={() => dialogs.openUpload()}
                                         mentionableUsers={mentionableUsers}
+                                        isProjectLocked={isProjectLocked}
                                         onDeleteRoot={(id) =>
                                             setComments((prev) =>
                                                 prev.filter((c) => c.id !== id),
@@ -1136,76 +1059,82 @@ export function TaskDetailView({
                         ) : null}
 
                         {/* Comment input – Linear style */}
-                        <div
-                            className={cn(
-                                'rounded-lg border bg-white transition-all duration-150 cursor-text',
-                                isCreatingThread
-                                    ? 'border-[#e4e4e7] shadow-sm ring-1 ring-[var(--accent-500)]/15'
-                                    : 'border-[#e4e4e7] hover:border-[var(--accent-500)]/20',
-                            )}
-                            onClick={() => {
-                                if (!isCreatingThread)
-                                    newThreadInputRef.current?.focus();
-                            }}
-                        >
-                            <div className="px-4 py-3">
-                                <RichCommentEditor
-                                    ref={newThreadInputRef}
-                                    onContentChange={(html, empty) => {
-                                        setNewCommentContent(html);
-                                        setIsNewCommentEmpty(empty);
-                                    }}
-                                    onFocus={() => setIsCreatingThread(true)}
-                                    onBlur={(empty) => {
-                                        if (
-                                            empty &&
-                                            !threadStateBeforeUpload.current
-                                        )
+                        {!isProjectLocked && (
+                            <div
+                                className={cn(
+                                    'rounded-lg border bg-white transition-all duration-150 cursor-text',
+                                    isCreatingThread
+                                        ? 'border-[#e4e4e7] shadow-sm ring-1 ring-[var(--accent-500)]/15'
+                                        : 'border-[#e4e4e7] hover:border-[var(--accent-500)]/20',
+                                )}
+                                onClick={() => {
+                                    if (!isCreatingThread)
+                                        newThreadInputRef.current?.focus();
+                                }}
+                            >
+                                <div className="px-4 py-3">
+                                    <RichCommentEditor
+                                        ref={newThreadInputRef}
+                                        onContentChange={(html, empty) => {
+                                            setNewCommentContent(html);
+                                            setIsNewCommentEmpty(empty);
+                                        }}
+                                        onFocus={() =>
+                                            setIsCreatingThread(true)
+                                        }
+                                        onBlur={(empty) => {
+                                            if (
+                                                empty &&
+                                                !threadStateBeforeUpload.current
+                                            )
+                                                setIsCreatingThread(false);
+                                        }}
+                                        onSubmit={onCreateComment}
+                                        onCancel={() => {
+                                            newThreadInputRef.current?.clear();
                                             setIsCreatingThread(false);
-                                    }}
-                                    onSubmit={onCreateComment}
-                                    onCancel={() => {
-                                        newThreadInputRef.current?.clear();
-                                        setIsCreatingThread(false);
-                                    }}
-                                    placeholder="Leave a comment"
-                                    showToolbar={isCreatingThread}
-                                    mentionableUsers={mentionableUsers}
-                                    toolbarActions={
-                                        isCreatingThread ? (
-                                            <div className="ml-auto flex items-center gap-1">
-                                                <button
-                                                    type="button"
-                                                    onMouseDown={(e) => {
-                                                        e.preventDefault();
-                                                        threadStateBeforeUpload.current = true;
-                                                    }}
-                                                    onClick={() =>
-                                                        dialogs.openUpload()
-                                                    }
-                                                    className="h-6 w-6 inline-flex items-center justify-center rounded transition-colors text-[#a1a1aa] hover:text-[#1a1a2e] hover:bg-[#f4f4f5]"
-                                                    title="Attach file"
-                                                >
-                                                    <Paperclip className="h-3.5 w-3.5" />
-                                                </button>
-                                                <Button
-                                                    size="icon"
-                                                    className="h-6 w-6 bg-[var(--accent-500)] text-white hover:bg-[#4a6f8a] disabled:opacity-40"
-                                                    onClick={onCreateComment}
-                                                    disabled={
-                                                        isNewCommentEmpty ||
-                                                        isSubmitting
-                                                    }
-                                                    title="Send (⌘↵)"
-                                                >
-                                                    <ArrowUp className="h-3.5 w-3.5" />
-                                                </Button>
-                                            </div>
-                                        ) : undefined
-                                    }
-                                />
+                                        }}
+                                        placeholder="Leave a comment"
+                                        showToolbar={isCreatingThread}
+                                        mentionableUsers={mentionableUsers}
+                                        toolbarActions={
+                                            isCreatingThread ? (
+                                                <div className="ml-auto flex items-center gap-1">
+                                                    <button
+                                                        type="button"
+                                                        onMouseDown={(e) => {
+                                                            e.preventDefault();
+                                                            threadStateBeforeUpload.current = true;
+                                                        }}
+                                                        onClick={() =>
+                                                            dialogs.openUpload()
+                                                        }
+                                                        className="h-6 w-6 inline-flex items-center justify-center rounded transition-colors text-[#a1a1aa] hover:text-[#1a1a2e] hover:bg-[#f4f4f5]"
+                                                        title="Attach file"
+                                                    >
+                                                        <Paperclip className="h-3.5 w-3.5" />
+                                                    </button>
+                                                    <Button
+                                                        size="icon"
+                                                        className="h-6 w-6 bg-[var(--accent-500)] text-white hover:bg-[#4a6f8a] disabled:opacity-40"
+                                                        onClick={
+                                                            onCreateComment
+                                                        }
+                                                        disabled={
+                                                            isNewCommentEmpty ||
+                                                            isSubmitting
+                                                        }
+                                                        title="Send (⌘↵)"
+                                                    >
+                                                        <ArrowUp className="h-3.5 w-3.5" />
+                                                    </Button>
+                                                </div>
+                                            ) : undefined
+                                        }
+                                    />
+                                </div>
                             </div>
-                        </div>
+                        )}
                     </div>
                 </div>
 

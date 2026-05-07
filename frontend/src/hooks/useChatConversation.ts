@@ -97,6 +97,8 @@ interface UseChatConversationOptions {
     initialConversationId?: string | null;
     /** Override the page context instead of reading from ChatPanelContext. */
     pageContextOverride?: PageChatContext;
+    /** Called after a conversation is successfully deleted. Use for navigation. */
+    onDeleteSuccess?: () => void;
 }
 
 // ─── Hook ───────────────────────────────────────────────────────────────────
@@ -435,8 +437,6 @@ export function useChatConversation(options?: UseChatConversationOptions) {
                 }
 
                 const context: ChatTurnContext = {};
-                if (pageContext.workspaceId)
-                    context.workspaceId = pageContext.workspaceId;
                 if (pageContext.projectId)
                     context.projectId = pageContext.projectId;
                 if (pageContext.taskId) context.taskId = pageContext.taskId;
@@ -503,6 +503,7 @@ export function useChatConversation(options?: UseChatConversationOptions) {
         setAttachedDocuments,
     ]);
 
+    const onDeleteSuccess = options?.onDeleteSuccess;
     const handleDeleteConversation = useCallback(async () => {
         if (!conversationId) return;
         try {
@@ -516,6 +517,7 @@ export function useChatConversation(options?: UseChatConversationOptions) {
             setActiveTaskId(null);
             setInput('');
             openChat();
+            onDeleteSuccess?.();
         } catch {
             toast.error('Failed to delete conversation');
         }
@@ -523,6 +525,7 @@ export function useChatConversation(options?: UseChatConversationOptions) {
         conversationId,
         getToken,
         openChat,
+        onDeleteSuccess,
         setTurns,
         setConversationId,
         setConversationTitle,

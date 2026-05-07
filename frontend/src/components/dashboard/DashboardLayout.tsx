@@ -11,7 +11,6 @@ import {
     SidebarTrigger,
 } from '@/components/ui/sidebar';
 import { SidebarRefreshProvider } from '@/contexts/SidebarContext';
-import { KnockClientProvider } from '@/components/providers/KnockClientProvider';
 import { UniversalSearch } from '@/components/search/UniversalSearch';
 import { ChatPanelProvider, useChatPanel } from '@/contexts/ChatPanelContext';
 import {
@@ -224,23 +223,21 @@ function ChatFabGuard() {
 
 export function DashboardLayout({ children }: DashboardLayoutProps) {
     return (
-        <KnockClientProvider>
-            <ChatPanelProvider>
-                <ImpersonationProvider>
-                    <TenantBrandingProvider>
-                        <ThemeInjector />
-                        <DocumentViewerProvider>
-                            <SidebarProvider>
-                                <SidebarRefreshProvider>
-                                    <AppSidebar />
-                                    <DashboardShell>{children}</DashboardShell>
-                                    <ChatFabGuard />
-                                </SidebarRefreshProvider>
-                            </SidebarProvider>
-                        </DocumentViewerProvider>
-                    </TenantBrandingProvider>
-                </ImpersonationProvider>
-            </ChatPanelProvider>
-        </KnockClientProvider>
+        <ChatPanelProvider>
+            <ImpersonationProvider>
+                <TenantBrandingProvider>
+                    <ThemeInjector />
+                    <DocumentViewerProvider>
+                        <SidebarProvider>
+                            <SidebarRefreshProvider>
+                                <AppSidebar />
+                                <DashboardShell>{children}</DashboardShell>
+                                <ChatFabGuard />
+                            </SidebarRefreshProvider>
+                        </SidebarProvider>
+                    </DocumentViewerProvider>
+                </TenantBrandingProvider>
+            </ImpersonationProvider>
+        </ChatPanelProvider>
     );
 }

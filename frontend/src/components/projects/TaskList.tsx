@@ -2672,7 +2672,6 @@ export const TaskList = forwardRef<TaskListRef, TaskListProps>(
                                                               onShareTaskLink={
                                                                   handleShareTaskLink
                                                               }
-                                                              showNotify
                                                           />
                                                       </div>
                                                   </div>

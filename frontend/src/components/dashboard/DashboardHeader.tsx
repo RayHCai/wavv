@@ -3,7 +3,6 @@
 import React from 'react';
 import { motion } from 'framer-motion';
 import { cn } from '@/lib/utils';
-import { NotificationBell } from '@/components/notifications/NotificationBell';
 import { SearchTrigger } from '@/components/search/UniversalSearch';
 import { useTenantBranding } from '@/contexts/TenantBrandingContext';
 import { EASING } from '@/lib/animation';
@@ -59,7 +58,6 @@ export function DashboardHeader({ className, actions }: DashboardHeaderProps) {
             >
                 <SearchTrigger />
                 {actions}
-                <NotificationBell />
             </motion.div>
         </header>
     );

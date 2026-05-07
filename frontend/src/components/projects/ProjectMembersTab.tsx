@@ -138,7 +138,7 @@ export function ProjectMembersTab({ project }: ProjectMembersTabProps) {
                     variant="default"
                     size="sm"
                     onClick={() => setMemberPickerOpen(true)}
-                    className="rounded-xl text-[11px] h-8 cursor-pointer"
+                    className="rounded-md text-[11px] h-8 cursor-pointer"
                 >
                     <UserPlus className="h-3.5 w-3.5 mr-1.5" />
                     Add Members
@@ -146,7 +146,7 @@ export function ProjectMembersTab({ project }: ProjectMembersTabProps) {
             </div>
 
             {/* Members list */}
-            <div className="bg-card rounded-2xl shadow-sm overflow-hidden border border-gray-200">
+            <div className="bg-card rounded-lg shadow-sm overflow-hidden border border-gray-200">
                 {isLoading ? (
                     <div className="flex items-center justify-center py-12">
                         <Loader2 className="h-5 w-5 animate-spin text-gray-500" />
@@ -175,7 +175,7 @@ export function ProjectMembersTab({ project }: ProjectMembersTabProps) {
                             return (
                                 <div
                                     key={member.id}
-                                    className="flex items-center justify-between p-4 rounded-xl hover:bg-gray-50 transition-colors"
+                                    className="flex items-center justify-between p-4 rounded-md hover:bg-gray-50 transition-colors"
                                 >
                                     <div className="flex items-center gap-3 flex-1 min-w-0">
                                         <div className="h-10 w-10 rounded-full bg-primary flex items-center justify-center shrink-0">
@@ -215,7 +215,7 @@ export function ProjectMembersTab({ project }: ProjectMembersTabProps) {
                                             }
                                             disabled={isUpdating}
                                         >
-                                            <SelectTrigger className="w-[90px] h-8 rounded-lg border-gray-200 text-[11px]">
+                                            <SelectTrigger className="w-[90px] h-8 rounded-md border-gray-200 text-[11px]">
                                                 <SelectValue>
                                                     {isUpdating ? (
                                                         <div className="flex items-center gap-1.5">
@@ -253,7 +253,7 @@ export function ProjectMembersTab({ project }: ProjectMembersTabProps) {
                                                 setMemberToRemove(member)
                                             }
                                             title="Remove member"
-                                            className="rounded-lg hover:bg-gray-50 h-8 w-8 cursor-pointer"
+                                            className="rounded-md hover:bg-gray-50 h-8 w-8 cursor-pointer"
                                         >
                                             <Trash2 className="h-3.5 w-3.5" />
                                         </Button>

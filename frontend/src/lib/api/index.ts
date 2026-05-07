@@ -4,14 +4,7 @@
  */
 
 // Core types and utilities
-export {
-    apiRequest,
-    buildQs,
-    workspaceUrlSegment,
-    getOwnerDisplayName,
-    API_BASE_URL,
-    SSE_API_URL,
-} from './core';
+export { apiRequest, buildQs, API_BASE_URL, SSE_API_URL } from './core';
 
 export type {
     User,
@@ -20,7 +13,6 @@ export type {
     Organization,
     OrganizationDetails,
     MeResponse,
-    Workspace,
     Project,
     DocumentSource,
     Document,
@@ -42,10 +34,7 @@ export type {
     AccessLink,
     AccessLinkListItem,
     ApiResponse,
-    SidebarProject,
-    SidebarWorkspace,
     SidebarProjectItem,
-    SidebarWorkspaceItem,
     SidebarItem,
 } from './core';
 
@@ -60,9 +49,6 @@ export {
     guestRequestApi,
 } from './users';
 export type { GuestRequest } from './users';
-
-// Workspaces
-export { workspaceApi } from './workspaces';
 
 // Sidebar
 export { sidebarApi } from './sidebar';

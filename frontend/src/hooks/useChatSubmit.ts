@@ -116,8 +116,6 @@ export function useChatSubmit({
             }
 
             const context: ChatTurnContext = {};
-            if (pageContext.workspaceId)
-                context.workspaceId = pageContext.workspaceId;
             if (pageContext.projectId)
                 context.projectId = pageContext.projectId;
             if (pageContext.taskId) context.taskId = pageContext.taskId;
