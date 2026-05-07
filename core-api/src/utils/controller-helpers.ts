@@ -2,12 +2,9 @@ import { Request, Response } from 'express';
 import { ServiceAuthRequest, ErrorCode } from '@/types';
 import { UserService } from '@/services/user.service';
 import { ProjectService } from '@/services/project.service';
-import { WorkspaceService } from '@/services/workspace.service';
 import { ResponseUtil } from '@/utils/response';
 import { AppError, ForbiddenError } from '@/utils/errors';
 import { logger } from '@/utils/logger';
-import { triggerNotification } from '@/lib/knock';
-
 /** Shared signed-URL expiry in seconds (1 hour). */
 export const DEFAULT_SIGNED_URL_EXPIRY = 3600;
 
@@ -159,21 +156,6 @@ export function requireTaskBelongsToProject(
 }
 
 /**
- * Extract unique recipient Clerk IDs from project memberships, excluding the actor.
- */
-export function extractProjectRecipients(
-    project: any,
-    excludeClerkId: string,
-): string[] {
-    const memberships: any[] = (project as any).memberships ?? [];
-    return [
-        ...new Set(
-            memberships.map((m: any) => m.user?.clerkId).filter(Boolean),
-        ),
-    ].filter((cid) => cid !== excludeClerkId) as string[];
-}
-
-/**
  * Validate that a role string is a valid MembershipRole.
  * Sends a 400 response and returns false when invalid.
  */
@@ -190,28 +172,6 @@ export function validateMembershipRole(
         ErrorCode.VALIDATION_ERROR,
     );
     return false;
-}
-
-/**
- * Fire-and-forget notification to project members, excluding the actor.
- */
-export function notifyMembers(
-    memberships: Array<{ user: { clerkId: string } }>,
-    eventType: string,
-    actor: { clerkId: string; name: string },
-    data: Record<string, unknown>,
-): void {
-    const recipients = [
-        ...new Set(memberships.map((m) => m.user.clerkId)),
-    ].filter((id) => id !== actor.clerkId);
-    if (recipients.length > 0) {
-        triggerNotification(
-            eventType,
-            { id: actor.clerkId, name: actor.name },
-            recipients,
-            data,
-        );
-    }
 }
 
 /**
@@ -262,23 +222,6 @@ export function requireDocumentOrgAccess(
 }
 
 /**
- * Verify the user is an owner of the workspace.
- * Sends 403 and returns false when denied; returns true when allowed.
- * Usage: if (!await requireWorkspaceOwner(res, workspaceId, userId)) return;
- */
-export async function requireWorkspaceOwner(
-    res: Response,
-    workspaceId: string,
-    userId: string,
-    message = 'Only the workspace owner can perform this action',
-): Promise<boolean> {
-    const isOwner = await WorkspaceService.isUserOwner(workspaceId, userId);
-    if (isOwner) return true;
-    ResponseUtil.error(res, message, 403, ErrorCode.FORBIDDEN);
-    return false;
-}
-
-/**
  * Verify the user owns the conversation.
  * Sends 403 and returns false when denied; returns true when allowed.
  * Usage: if (!requireConversationOwner(conversation, userId, res)) return;
@@ -292,4 +235,17 @@ export function requireConversationOwner(
     if (conversation.createdById === userId) return true;
     ResponseUtil.error(res, message, 403, ErrorCode.FORBIDDEN);
     return false;
+}
+
+/**
+ * No-op notification stub — real-time notifications are handled out-of-band.
+ */
+
+export function notifyMembers(
+    _memberships: unknown[],
+    _event: string,
+    _actor: { clerkId: string; name: string },
+    _payload: Record<string, unknown>,
+): void {
+    // intentional no-op
 }

@@ -3,7 +3,6 @@ import { ServiceAuthRequest, ErrorCode } from '@/types';
 import { ActionService } from '@/services/action.service';
 import { TaskService } from '@/services/task.service';
 import { ProjectService } from '@/services/project.service';
-import { WorkspaceService } from '@/services/workspace.service';
 import { ResponseUtil } from '@/utils/response';
 import {
     handleControllerError,
@@ -67,34 +66,6 @@ export class ActionController {
             return handleControllerError(res, error, 'fetch project actions', {
                 projectId: id,
             });
-        }
-    }
-
-    /**
-     * Get actions for a workspace
-     * GET /admin-dashboard/organizations/:organizationId/workspaces/:id/actions
-     */
-    static async getWorkspaceActions(req: ServiceAuthRequest, res: Response) {
-        const { id } = req.params;
-
-        try {
-            const workspace = await WorkspaceService.getWorkspaceById(id);
-            if (!requireResource(workspace, res, 'Workspace')) return;
-
-            const actions = await ActionService.getActionsByEntity(
-                'WORKSPACE',
-                id,
-            );
-
-            return ResponseUtil.success(res, actions);
-        }
-        catch (error) {
-            return handleControllerError(
-                res,
-                error,
-                'fetch workspace actions',
-                { workspaceId: id },
-            );
         }
     }
 }

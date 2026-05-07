@@ -55,36 +55,19 @@ export class ProjectService {
                         },
                     });
 
-                    // Create OWNER membership for the creator
+                    // Create OWNER membership for the creator with sidebar order
+                    const membershipOrder = await getNextOrderValue(
+                        tx.projectMembership,
+                        { userId: params.ownerId },
+                    );
                     await tx.projectMembership.create({
                         data: {
                             userId: params.ownerId,
                             projectId: newProject.id,
                             role: MembershipRole.OWNER,
+                            order: membershipOrder,
                         },
                     });
-
-                    // Bookmark in creator's personal workspace
-                    const personalWs = await tx.workspace.findFirst({
-                        where: {
-                            ownerId: params.ownerId,
-                            isPersonal: true,
-                            organizationId: params.organizationId,
-                        },
-                    });
-                    if (personalWs) {
-                        const wpOrder = await getNextOrderValue(
-                            tx.workspaceProject,
-                            { workspaceId: personalWs.id },
-                        );
-                        await tx.workspaceProject.create({
-                            data: {
-                                workspaceId: personalWs.id,
-                                projectId: newProject.id,
-                                order: wpOrder,
-                            },
-                        });
-                    }
 
                     // Record action
                     await recordCreateAction({
@@ -141,30 +124,6 @@ export class ProjectService {
         }
         catch (error) {
             logger.error('Error fetching project', { error, projectId });
-            throw error;
-        }
-    }
-
-    /**
-     * Get all projects for a workspace
-     */
-    static async getProjectsByWorkspace(workspaceId: string) {
-        try {
-            const workspaceProjects = await prisma.workspaceProject.findMany({
-                where: { workspaceId },
-                include: {
-                    project: { include: PROJECT_INCLUDE },
-                },
-                orderBy: { order: 'asc' },
-            });
-
-            return workspaceProjects.map((wp) => wp.project);
-        }
-        catch (error) {
-            logger.error('Error fetching projects by workspace', {
-                error,
-                workspaceId,
-            });
             throw error;
         }
     }

@@ -25,16 +25,6 @@ router.get(
     asyncHandler(ProjectController.getAllProjects),
 );
 
-// Get projects by workspace (via join table)
-router.get(
-    '/workspace/:workspaceId',
-    authenticate,
-    requireAuth('user', 'agent'),
-    loadAuthContext,
-    requireOrgMember(),
-    asyncHandler(ProjectController.getProjectsByWorkspace),
-);
-
 // Project CRUD operations
 router.post(
     '/',

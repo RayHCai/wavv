@@ -2,8 +2,7 @@ import { Response } from 'express';
 
 import { UserService } from '@/services/user.service';
 import { ResponseUtil } from '@/utils/response';
-import { handleControllerError, getFullName } from '@/utils/controller-helpers';
-import { knock } from '@/lib/knock';
+import { handleControllerError } from '@/utils/controller-helpers';
 import { logger } from '@/utils/logger';
 import { ServiceAuthRequest, ErrorCode } from '@/types';
 
@@ -23,16 +22,6 @@ export class UserController {
                 ErrorCode.NOT_FOUND,
             );
         }
-
-        // Keep Knock user identity in sync on every login (fire-and-forget)
-        knock.users
-            .update(user.clerkId, {
-                name: getFullName(user) || user.email,
-                email: user.email,
-            })
-            .catch((err: unknown) =>
-                logger.error('Knock identify error', { error: err }),
-            );
 
         return ResponseUtil.success(res, user);
     }
@@ -57,15 +46,6 @@ export class UserController {
             firstName,
             lastName,
         });
-
-        // Keep Knock user identity in sync (fire-and-forget)
-        knock.users
-            .update(req.clerkUserId!, {
-                name: getFullName(user),
-            })
-            .catch((err: unknown) =>
-                logger.error('Knock identify error', { error: err }),
-            );
 
         return ResponseUtil.success(res, user);
     }

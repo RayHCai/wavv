@@ -22,20 +22,4 @@ router.patch(
     asyncHandler(SidebarController.reorderTopLevel),
 );
 
-// Batch reorder projects within a workspace
-router.patch(
-    '/workspaces/:id/reorder-projects',
-    authenticate,
-    requireAuth('user'),
-    asyncHandler(SidebarController.reorderWorkspaceProjects),
-);
-
-// Move project between containers
-router.post(
-    '/move-project',
-    authenticate,
-    requireAuth('user'),
-    asyncHandler(SidebarController.moveProject),
-);
-
 export default router;

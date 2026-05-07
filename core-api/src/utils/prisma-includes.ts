@@ -72,24 +72,3 @@ export const OWNER_SELECT = {
     lastName: true,
     email: true,
 };
-
-export const WORKSPACE_PROJECT_INCLUDE = {
-    owner: { select: OWNER_SELECT },
-    workspaceProjects: {
-        include: {
-            project: {
-                include: {
-                    createdBy: { select: OWNER_SELECT },
-                    memberships: {
-                        include: {
-                            user: {
-                                select: MEMBERSHIP_USER_SELECT,
-                            },
-                        },
-                    },
-                },
-            },
-        },
-        orderBy: { order: 'asc' as const },
-    },
-};

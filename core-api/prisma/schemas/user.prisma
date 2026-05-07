@@ -35,7 +35,6 @@ model Organization {
 
   // Relations
   users               User[]
-  workspaces          Workspace[]
   projects            Project[]
   sharepointSites     SelectedSharePointSite[]
   documents           Document[]
@@ -70,7 +69,6 @@ model User {
 
   // Relations
   documents              Document[]
-  ownedWorkspaces        Workspace[]            @relation("WorkspaceOwner")
   projectMemberships     ProjectMembership[]
   taskComments           TaskComment[]
   commentReactions       TaskCommentReaction[]
@@ -98,6 +96,7 @@ model User {
 model ProjectMembership {
   id        String         @id @default(cuid())
   role      MembershipRole
+  order     Int            @default(0)
   userId    String
   user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   projectId String

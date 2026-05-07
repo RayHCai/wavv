@@ -196,11 +196,6 @@ router.get(
     guard,
     asyncHandler(ActionController.getTaskActions),
 );
-router.get(
-    '/organizations/:organizationId/workspaces/:id/actions',
-    guard,
-    asyncHandler(ActionController.getWorkspaceActions),
-);
 
 // ── Crawl Sources ─────────────────────────────────────────────────
 router.get(

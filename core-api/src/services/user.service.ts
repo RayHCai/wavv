@@ -129,24 +129,12 @@ export class UserService {
                     },
                 });
 
-                // Create personal workspace with direct owner
-                const workspace = await tx.workspace.create({
-                    data: {
-                        name: 'My Workspace',
-                        description: 'Personal workspace',
-                        isPersonal: true,
-                        organizationId: organization.id,
-                        ownerId: user.id,
-                    },
-                });
-
-                return { organization, user, workspace };
+                return { organization, user };
             });
 
             logger.info('Onboarding completed', {
                 userId: result.user.id,
                 organizationId: result.organization.id,
-                workspaceId: result.workspace.id,
                 clerkId: params.clerkId,
             });
 

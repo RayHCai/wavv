@@ -6,7 +6,6 @@ import { TaskCommentService } from '@/services/task-comment.service';
 import { ProjectService } from '@/services/project.service';
 import { ResponseUtil } from '@/utils/response';
 import { logger } from '@/utils/logger';
-import { triggerNotification } from '@/lib/knock';
 import { prisma } from '@/lib/prisma';
 import {
     requireUser,
@@ -15,8 +14,6 @@ import {
     requireProjectMemberOrOwner,
     requireProjectOwner,
     requireTaskBelongsToProject,
-    extractProjectRecipients,
-    getFullName,
 } from '@/utils/controller-helpers';
 
 export class ApprovalController {
@@ -222,38 +219,6 @@ export class ApprovalController {
 
             const updatedTask = await ApprovalService.submitTask(id, user.id);
 
-            // Notifications
-            try {
-                const actorName = getFullName(user);
-                const actor = { id: req.clerkUserId!, name: actorName };
-                const taskData = { taskName: updatedTask.name };
-
-                if (updatedTask.approvalStatus === 'COMPLETED') {
-                    const project =
-                        await ProjectService.getProjectById(projectId);
-                    if (project) {
-                        const recipients = extractProjectRecipients(
-                            project,
-                            req.clerkUserId!,
-                        );
-                        if (recipients.length > 0) {
-                            triggerNotification(
-                                'task-completed',
-                                actor,
-                                recipients,
-                                taskData,
-                            );
-                        }
-                    }
-                }
-            }
-            catch (notifErr) {
-                logger.error('Failed to send submit notification', {
-                    notifErr,
-                    taskId: id,
-                });
-            }
-
             return ResponseUtil.success(res, updatedTask);
         }
         catch (error) {
@@ -324,38 +289,6 @@ export class ApprovalController {
                 }
             }
 
-            // Notifications
-            try {
-                const actorName = getFullName(user);
-                const actor = { id: req.clerkUserId!, name: actorName };
-                const taskData = { taskName: updatedTask.name };
-
-                if (updatedTask.approvalStatus === 'IN_PREPARATION') {
-                    const project =
-                        await ProjectService.getProjectById(projectId);
-                    if (project) {
-                        const recipients = extractProjectRecipients(
-                            project,
-                            req.clerkUserId!,
-                        );
-                        if (recipients.length > 0) {
-                            triggerNotification(
-                                'task-rejected',
-                                actor,
-                                recipients,
-                                taskData,
-                            );
-                        }
-                    }
-                }
-            }
-            catch (notifErr) {
-                logger.error('Failed to send reject notification', {
-                    notifErr,
-                    taskId: id,
-                });
-            }
-
             return ResponseUtil.success(res, updatedTask);
         }
         catch (error) {
@@ -418,32 +351,6 @@ export class ApprovalController {
             }
 
             const updatedTask = await ApprovalService.reopenTask(id, user.id);
-
-            // Notifications — notify all project members that the task was reopened
-            try {
-                const project = await ProjectService.getProjectById(projectId);
-                if (project) {
-                    const actorName = getFullName(user);
-                    const recipients = extractProjectRecipients(
-                        project,
-                        req.clerkUserId!,
-                    );
-                    if (recipients.length > 0) {
-                        triggerNotification(
-                            'task-reopened',
-                            { id: req.clerkUserId!, name: actorName },
-                            recipients,
-                            { taskName: updatedTask.name },
-                        );
-                    }
-                }
-            }
-            catch (notifErr) {
-                logger.error('Failed to send reopen notification', {
-                    notifErr,
-                    taskId: id,
-                });
-            }
 
             return ResponseUtil.success(res, updatedTask);
         }

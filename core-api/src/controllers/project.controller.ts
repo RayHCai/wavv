@@ -7,14 +7,11 @@ import { DataType } from '@prisma/client';
 
 import { ResponseUtil } from '@/utils/response';
 import { logger } from '@/utils/logger';
-import { triggerNotification } from '@/lib/knock';
 import {
     requireUser,
     requireResource,
     requireProjectOwner,
     handleControllerError,
-    notifyMembers,
-    getFullName,
     validateMembershipRole,
 } from '@/utils/controller-helpers';
 function formatProject(project: any) {
@@ -89,18 +86,6 @@ export class ProjectController {
                 createdById: user.id,
             });
 
-            notifyMembers(
-                (project.memberships ?? []) as Array<{
-                    user: { clerkId: string };
-                }>,
-                'project-created',
-                {
-                    clerkId: req.clerkUserId!,
-                    name: getFullName(user),
-                },
-                { projectName: project.name },
-            );
-
             return ResponseUtil.success(res, formatProject(project), 201);
         }
         catch (error) {
@@ -151,37 +136,6 @@ export class ProjectController {
                 userId,
                 projectId: id,
             });
-        }
-    }
-
-    /**
-     * Get projects by workspace
-     * GET /api/v1/workspaces/:workspaceId/projects
-     */
-    static async getProjectsByWorkspace(
-        req: ServiceAuthRequest,
-        res: Response,
-    ) {
-        const { workspaceId } = req.params;
-
-        try {
-            // Get user database ID
-            const user = await requireUser(req, res);
-            if (!user) return;
-
-            // Get projects
-            const projects =
-                await ProjectService.getProjectsByWorkspace(workspaceId);
-
-            return ResponseUtil.success(res, projects.map(formatProject));
-        }
-        catch (error) {
-            return handleControllerError(
-                res,
-                error,
-                'fetch projects by workspace',
-                { clerkUserId: req.clerkUserId!, workspaceId },
-            );
         }
     }
 
@@ -269,20 +223,6 @@ export class ProjectController {
                 { userId: user.id, organizationId: user.organizationId },
             );
 
-            if (project && (name || description)) {
-                notifyMembers(
-                    ((project as any).memberships ?? []) as Array<{
-                        user: { clerkId: string };
-                    }>,
-                    'project-updated',
-                    {
-                        clerkId: req.clerkUserId!,
-                        name: getFullName(user),
-                    },
-                    { projectName: project.name },
-                );
-            }
-
             return ResponseUtil.success(res, project);
         }
         catch (error) {
@@ -320,26 +260,11 @@ export class ProjectController {
             )
                 return;
 
-            // Capture members before deletion for notification
-            const projectName = existingProject.name;
-
             // Delete project
             await ProjectService.deleteProject(id, {
                 userId: user.id,
                 organizationId: user.organizationId,
             });
-
-            notifyMembers(
-                ((existingProject as any).memberships ?? []) as Array<{
-                    user: { clerkId: string };
-                }>,
-                'project-deleted',
-                {
-                    clerkId: req.clerkUserId!,
-                    name: getFullName(user),
-                },
-                { projectName },
-            );
 
             return ResponseUtil.success(res, {
                 message: 'Project deleted successfully',
@@ -437,23 +362,6 @@ export class ProjectController {
                 userId: user.id,
                 organizationId: user.organizationId,
             });
-
-            // Trigger project-assigned notification for the newly added member
-            if (userToAdd.clerkId && userToAdd.clerkId !== req.clerkUserId!) {
-                triggerNotification(
-                    'project-assigned',
-                    {
-                        id: req.clerkUserId!,
-                        name: getFullName(user),
-                    },
-                    [userToAdd.clerkId],
-                    {
-                        projectId: id,
-                        projectName: existingProject?.name ?? '',
-                        projectSlug: existingProject?.slug ?? id,
-                    },
-                );
-            }
 
             return ResponseUtil.success(res, project);
         }

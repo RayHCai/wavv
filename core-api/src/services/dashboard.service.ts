@@ -176,18 +176,10 @@ export class DashboardService {
     }
 
     /**
-     * Get recent items (workspaces, projects, tasks)
+     * Get recent items (projects, tasks)
      */
     static async getRecentItems(userId: string, limit: number = 10) {
         try {
-            const workspaces = await prisma.workspace.findMany({
-                where: {
-                    ownerId: userId,
-                },
-                orderBy: { updatedAt: 'desc' },
-                take: limit,
-            });
-
             const projects = await prisma.project.findMany({
                 where: {
                     memberships: {
@@ -218,24 +210,6 @@ export class DashboardService {
             });
 
             const items = [
-                ...workspaces.map(
-                    (w: {
-                        id: string;
-                        name: string;
-                        description: string | null;
-                        updatedAt: Date;
-                    }) => ({
-                        id: w.id,
-                        type: 'workspace' as const,
-                        name: w.name,
-                        description: w.description,
-                        parentName: null,
-                        parentId: null,
-                        status: null,
-                        updatedAt: w.updatedAt,
-                        icon: 'layers',
-                    }),
-                ),
                 ...projects.map(
                     (p: {
                         id: string;

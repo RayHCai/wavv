@@ -4,8 +4,6 @@ import { TaskCommentService } from '@/services/task-comment.service';
 import { TaskService } from '@/services/task.service';
 import { ProjectService } from '@/services/project.service';
 import { ResponseUtil } from '@/utils/response';
-import { triggerNotification } from '@/lib/knock';
-import { prisma } from '@/lib/prisma';
 import {
     requireUser,
     handleControllerError,
@@ -13,7 +11,6 @@ import {
     requireProjectMemberOrOwner,
     requireTaskBelongsToProject,
     requireBelongsTo,
-    getFullName,
 } from '@/utils/controller-helpers';
 export class TaskCommentController {
     /**
@@ -79,44 +76,6 @@ export class TaskCommentController {
                 },
                 { userId: user.id, organizationId: user.organizationId! },
             );
-
-            const proj = await ProjectService.getProjectById(projectId);
-            const taskWithWatchers = await prisma.taskWatcher.findMany({
-                where: { taskId: task.id },
-                include: { user: { select: { clerkId: true } } },
-            });
-            const watcherClerkIds = (
-                taskWithWatchers as Array<{ user: { clerkId: string | null } }>
-            )
-                .map((w) => w.user.clerkId)
-                .filter(Boolean) as string[];
-
-            if (proj) {
-                const allUsers = ((proj as any).memberships ?? []).map(
-                    (m: any) => m.user,
-                );
-                const memberClerkIds = allUsers.map(
-                    (u: any) => u.clerkId,
-                ) as string[];
-                const recipients = [
-                    ...new Set([...memberClerkIds, ...watcherClerkIds]),
-                ].filter((id) => id !== req.clerkUserId!);
-                if (recipients.length > 0) {
-                    triggerNotification(
-                        'comment-added',
-                        {
-                            id: req.clerkUserId!,
-                            name: getFullName(user),
-                        },
-                        recipients,
-                        {
-                            taskName: task.name,
-                            projectName: proj.name,
-                            comment,
-                        },
-                    );
-                }
-            }
 
             return ResponseUtil.success(res, newComment, 201);
         }

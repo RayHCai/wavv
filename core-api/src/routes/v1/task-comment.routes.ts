@@ -5,6 +5,7 @@ import {
     requireAuth,
     loadAuthContext,
     requireProjectAccess,
+    requireProjectNotLocked,
 } from '@/middleware';
 import { asyncHandler } from '@/utils/asyncHandler';
 
@@ -26,6 +27,7 @@ router.post(
     requireAuth('user'),
     loadAuthContext,
     requireProjectAccess('member', 'projectId'),
+    requireProjectNotLocked('projectId'),
     asyncHandler(TaskCommentController.createComment),
 );
 
@@ -37,6 +39,7 @@ router.patch(
     requireAuth('user'),
     loadAuthContext,
     requireProjectAccess('member', 'projectId'),
+    requireProjectNotLocked('projectId'),
     asyncHandler(TaskCommentController.setResolvedStatus),
 );
 
@@ -47,6 +50,7 @@ router.post(
     requireAuth('user'),
     loadAuthContext,
     requireProjectAccess('member', 'projectId'),
+    requireProjectNotLocked('projectId'),
     asyncHandler(TaskCommentController.linkFiles),
 );
 router.delete(
@@ -55,6 +59,7 @@ router.delete(
     requireAuth('user'),
     loadAuthContext,
     requireProjectAccess('member', 'projectId'),
+    requireProjectNotLocked('projectId'),
     asyncHandler(TaskCommentController.unlinkFile),
 );
 
@@ -65,6 +70,7 @@ router.post(
     requireAuth('user'),
     loadAuthContext,
     requireProjectAccess('member', 'projectId'),
+    requireProjectNotLocked('projectId'),
     asyncHandler(TaskCommentController.toggleReaction),
 );
 
@@ -84,6 +90,7 @@ router.patch(
     requireAuth('user'),
     loadAuthContext,
     requireProjectAccess('member', 'projectId'),
+    requireProjectNotLocked('projectId'),
     asyncHandler(TaskCommentController.updateComment),
 );
 
@@ -93,6 +100,7 @@ router.delete(
     requireAuth('user'),
     loadAuthContext,
     requireProjectAccess('member', 'projectId'),
+    requireProjectNotLocked('projectId'),
     asyncHandler(TaskCommentController.deleteComment),
 );
 

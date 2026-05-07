@@ -100,7 +100,6 @@ export class SuperAdminService {
                             users: { where: { deletedAt: null } },
                             documents: { where: { deletedAt: null } },
                             projects: true,
-                            workspaces: true,
                             serviceJobs: true,
                             agentTasks: true,
                         },
