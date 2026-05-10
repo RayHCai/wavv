@@ -23,7 +23,14 @@ RUN pip install --upgrade pip && \
     pip install -r requirements.txt
 
 # Install Playwright Chromium browser (requires root)
-RUN playwright install --with-deps chromium
+# playwright install-deps fails on Debian Trixie, so install deps manually
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdbus-1-3 \
+    libdrm2 libxkbcommon0 libatspi2.0-0 libxcomposite1 libxdamage1 \
+    libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libasound2 \
+    fonts-unifont fonts-liberation \
+    && rm -rf /var/lib/apt/lists/* \
+    && playwright install chromium
 
 # Copy application code
 COPY ./app ./app

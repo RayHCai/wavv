@@ -3,13 +3,20 @@
 from __future__ import annotations
 
 import heapq
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Generic, Protocol, TypeVar
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
 
-class CrawlPriorityQueue[T]:
+class _SupportsLessThan(Protocol):
+    def __lt__(self, other: Any, /) -> bool: ...
+
+
+T = TypeVar('T', bound=_SupportsLessThan)
+
+
+class CrawlPriorityQueue(Generic[T]):  # noqa: UP046
     """A min-heap backed priority queue.
 
     Provides ``__len__`` and ``__bool__`` so that existing

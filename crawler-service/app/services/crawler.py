@@ -29,6 +29,7 @@ from bs4 import BeautifulSoup
 from app.core.config import settings
 from app.services.classifier import (
     ClassifyAction,
+    ClassifyDecision,
     classify_link,
     compute_deterministic_score,
     llm_classify,
@@ -67,6 +68,9 @@ _MIME_TYPES: dict[str, str] = {
     '.html': 'text/html',
     '.htm': 'text/html',
 }
+
+# Reverse mapping: Content-Type → file extension (for extensionless URLs).
+_CONTENT_TYPE_EXTENSIONS: dict[str, str] = {v: k for k, v in _MIME_TYPES.items()}
 
 # Estimated per-call cost for Haiku classification.
 _LLM_COST_PER_CALL = 0.0003
@@ -225,6 +229,18 @@ class CrawlWorker:
         self.strategy: str = 'BFS'  # set by _select_strategy
         self.seed_health: dict[str, dict] = {}
 
+        # Seed-path scoping: restrict crawl to URLs under the seed path prefixes.
+        # If a seed URL is at the domain root (path = "/" or ""), no restriction.
+        self._seed_path_prefixes: list[str] = []
+        for seed in source_config.get('seedUrls', []):
+            path = (
+                urlparse(seed).path.rstrip('/')
+                if not seed.startswith('/')
+                else seed.rstrip('/')
+            )
+            if path:  # non-root → use as prefix
+                self._seed_path_prefixes.append(path)
+
         # Playwright browser -- lazily initialised by _ensure_browser().
         self._playwright = None
         self._browser = None
@@ -244,7 +260,11 @@ class CrawlWorker:
             async with httpx.AsyncClient(
                 timeout=30,
                 follow_redirects=True,
-                headers={'User-Agent': 'WavvCrawler/1.0'},
+                headers={
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36',
+                    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+                    'Accept-Language': 'en-US,en;q=0.9',
+                },
             ) as http:
                 self._http = http
 
@@ -259,6 +279,7 @@ class CrawlWorker:
                     source=self.source.get('name'),
                     has_sitemap=bool(self.source.get('sitemapUrl')),
                     has_feeds=bool(self.source.get('feedUrls')),
+                    seed_path_prefixes=self._seed_path_prefixes or None,
                 )
 
                 dispatch = {
@@ -341,9 +362,25 @@ class CrawlWorker:
         self,
         items: list[FrontierItem],
     ) -> list[FrontierItem]:
-        """Deduplicate and exclude items, returning a filtered frontier."""
+        """Deduplicate, seed-scope, and exclude items, returning a filtered frontier."""
         items = deduplicate_frontier(items)
-        return [item for item in items if not should_exclude(item.url, self.source)]
+        before = len(items)
+        filtered = [
+            item
+            for item in items
+            if not self._is_outside_seed_scope(item.url)
+            and not should_exclude(item.url, self.source)
+        ]
+        scoped_out = before - len(filtered)
+        if scoped_out > 0:
+            logger.info(
+                'frontier_seed_scope_filtered',
+                total=before,
+                kept=len(filtered),
+                filtered_out=scoped_out,
+                seed_prefixes=self._seed_path_prefixes,
+            )
+        return filtered
 
     async def _collect_sitemap_items(
         self,
@@ -396,6 +433,15 @@ class CrawlWorker:
 
         await self._process_frontier_list(frontier)
 
+        # Fallback: if sitemap/feeds yielded nothing, directly visit seed URLs.
+        if not frontier and self.metrics.pages_visited < self.budget:
+            logger.info(
+                'sitemap_feed_fallback_to_seeds',
+                source=self.source.get('name'),
+            )
+            self._enqueue_seeds()
+            await self._bfs_loop(max_depth=0)
+
     # ── Feed-only strategy ─────────────────────────────────────────────────────
 
     async def _execute_feed_only(self) -> None:
@@ -437,7 +483,8 @@ class CrawlWorker:
             filtered = [
                 item
                 for item in sitemap_items
-                if not should_exclude(item.url, self.source)
+                if not self._is_outside_seed_scope(item.url)
+                and not should_exclude(item.url, self.source)
             ]
             await self._process_frontier_list(filtered)
 
@@ -514,7 +561,10 @@ class CrawlWorker:
         feed_urls_set = {item.url for item in all_feed_items}
 
         filtered = [
-            item for item in all_feed_items if not should_exclude(item.url, self.source)
+            item
+            for item in all_feed_items
+            if not self._is_outside_seed_scope(item.url)
+            and not should_exclude(item.url, self.source)
         ]
         await self._process_frontier_list(filtered)
 
@@ -640,6 +690,7 @@ class CrawlWorker:
             resp.content,
             entry_id,
             previous_document_id=content_document_id,
+            response_content_type=resp.headers.get('content-type', ''),
         )
 
         content_type = resp.headers.get('content-type', '')
@@ -747,30 +798,42 @@ class CrawlWorker:
 
     async def _handle_new_url(self, item: QueueItem) -> None:
         """Classify a previously unseen URL, register it, and visit."""
-        decision = classify_link(
-            url=item.url,
-            anchor_text=item.anchor_text,
-            parent_url_type=item.parent_url_type,
-            source_config=self.source,
-        )
-
-        if decision.action == ClassifyAction.ESCALATE:
-            logger.info(
-                'url_escalate_to_llm',
-                url=item.url,
-                deterministic_score=round(decision.confidence, 3),
+        # Seed URLs are admin-configured starting points — always visit them
+        # as NAVIGATION pages, bypassing the classifier entirely.
+        is_seed = item.url in self.seed_health
+        if is_seed:
+            decision = ClassifyDecision(
+                action=ClassifyAction.VISIT,
+                url_type='NAVIGATION',
+                confidence=1.0,
+                reason='seed_url',
             )
-            decision = await llm_classify(
+            self.metrics.deterministic_classifier_hits += 1
+        else:
+            decision = classify_link(
                 url=item.url,
                 anchor_text=item.anchor_text,
-                parent_url=None,
-                source_domain=self.domain,
-                api_key=settings.ANTHROPIC_API_KEY,
+                parent_url_type=item.parent_url_type,
+                source_config=self.source,
             )
-            self.metrics.llm_classifier_hits += 1
-            self.metrics.llm_classifier_cost_usd += _LLM_COST_PER_CALL
-        else:
-            self.metrics.deterministic_classifier_hits += 1
+
+            if decision.action == ClassifyAction.ESCALATE:
+                logger.info(
+                    'url_escalate_to_llm',
+                    url=item.url,
+                    deterministic_score=round(decision.confidence, 3),
+                )
+                decision = await llm_classify(
+                    url=item.url,
+                    anchor_text=item.anchor_text,
+                    parent_url=None,
+                    source_domain=self.domain,
+                    api_key=settings.ANTHROPIC_API_KEY,
+                )
+                self.metrics.llm_classifier_hits += 1
+                self.metrics.llm_classifier_cost_usd += _LLM_COST_PER_CALL
+            else:
+                self.metrics.deterministic_classifier_hits += 1
 
         if decision.confidence < 0.4:
             self.metrics.low_confidence_classifications += 1
@@ -1046,6 +1109,7 @@ class CrawlWorker:
                 resp.content,
                 entry_id,
                 previous_document_id=content_document_id,
+                response_content_type=content_type,
             )
 
         # Extract and enqueue links from HTML responses.
@@ -1054,24 +1118,27 @@ class CrawlWorker:
         if 'text/html' in content_type:
             links = self._extract_links(resp.text, url)
             for link_url, anchor in links:
-                if link_url not in self.seen_urls:
-                    score = compute_deterministic_score(
-                        link_url,
-                        anchor,
-                        url_type,
-                        self.source,
-                    ).score
-                    self.queue.push(
-                        QueueItem(
-                            url=link_url,
-                            anchor_text=anchor,
-                            parent_registry_id=entry_id,
-                            parent_url_type=url_type,
-                            depth=depth + 1,
-                            priority=compute_priority(score, DiscoverySource.BFS),
-                        )
+                if link_url in self.seen_urls:
+                    continue
+                if self._is_outside_seed_scope(link_url):
+                    continue
+                score = compute_deterministic_score(
+                    link_url,
+                    anchor,
+                    url_type,
+                    self.source,
+                ).score
+                self.queue.push(
+                    QueueItem(
+                        url=link_url,
+                        anchor_text=anchor,
+                        parent_registry_id=entry_id,
+                        parent_url_type=url_type,
+                        depth=depth + 1,
+                        priority=compute_priority(score, DiscoverySource.BFS),
                     )
-                    enqueued += 1
+                )
+                enqueued += 1
 
         log_fields: dict = {
             'url': url,
@@ -1140,6 +1207,7 @@ class CrawlWorker:
             resp.content,
             entry_id,
             previous_document_id=content_document_id,
+            response_content_type=resp.headers.get('content-type', ''),
         )
 
     async def _upload_content_to_s3(
@@ -1149,6 +1217,7 @@ class CrawlWorker:
         entry_id: str,
         *,
         previous_document_id: str | None = None,
+        response_content_type: str | None = None,
     ) -> str | None:
         """Request a presigned URL from the Core API and PUT the content to S3.
 
@@ -1162,9 +1231,22 @@ class CrawlWorker:
         path = urlparse(url).path
         filename = PurePosixPath(path).name or 'index.html'
 
-        # Determine Content-Type from extension.
+        # Determine Content-Type from extension; fall back to the response
+        # Content-Type header so extensionless HTML pages are not uploaded as
+        # application/octet-stream blobs.
         suffix = PurePosixPath(filename).suffix.lower()
-        content_type = _MIME_TYPES.get(suffix, 'application/octet-stream')
+        content_type = _MIME_TYPES.get(suffix, '')
+        if not content_type and response_content_type:
+            # Use the media type from the HTTP response (strip parameters like charset).
+            content_type = response_content_type.split(';')[0].strip()
+        if not content_type:
+            content_type = 'application/octet-stream'
+
+        # Ensure the filename has an appropriate extension so downstream
+        # consumers can identify the file type.
+        if not suffix and content_type in _CONTENT_TYPE_EXTENSIONS:
+            ext = _CONTENT_TYPE_EXTENSIONS[content_type]
+            filename = f'{filename}{ext}'
 
         try:
             payload: dict = {'files': [filename]}
@@ -1295,8 +1377,9 @@ class CrawlWorker:
         """Fetch a URL via Playwright headless browser and return a FetchResponse."""
         try:
             await self._ensure_browser()
+            assert self._browser is not None
             page = await self._browser.new_page(
-                user_agent='WavvCrawler/1.0',
+                user_agent='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36',
             )
             try:
                 response = await page.goto(
@@ -1459,6 +1542,20 @@ class CrawlWorker:
             return False
         return self._normalize_domain(hostname) != self._normalize_domain(self.domain)
 
+    def _is_outside_seed_scope(self, url: str) -> bool:
+        """Return True if the URL's path is not under any seed path prefix.
+
+        When no seed path prefixes are configured (e.g. seeds are at domain
+        root), all on-domain URLs are in scope and this returns False.
+        """
+        if not self._seed_path_prefixes:
+            return False  # no restriction
+        url_path = urlparse(url).path.rstrip('/')
+        return not any(
+            url_path == prefix or url_path.startswith(prefix + '/')
+            for prefix in self._seed_path_prefixes
+        )
+
     def _extract_links(self, html: str, base_url: str) -> list[tuple[str, str | None]]:
         """Parse <a href> tags and return (absolute_url, anchor_text) pairs."""
         links: list[tuple[str, str | None]] = []
@@ -1501,13 +1598,14 @@ class CrawlWorker:
 
         if self.source.get('sitemapNotAvailable'):
             set_at = self.source.get('sitemapNotAvailableSetAt')
-            if set_at:
-                set_dt = parse_iso(set_at)
-                if (
-                    set_dt
-                    and (datetime.now(tz=UTC) - set_dt).days < _SITEMAP_REDISCOVERY_DAYS
-                ):
-                    return  # checked recently, skip
+            if not set_at:
+                return  # explicitly marked unavailable (e.g. seed config), skip
+            set_dt = parse_iso(set_at)
+            if (
+                set_dt
+                and (datetime.now(tz=UTC) - set_dt).days < _SITEMAP_REDISCOVERY_DAYS
+            ):
+                return  # checked recently, skip
 
         discovered_url = await discover_sitemap(self.domain, self._http)
 

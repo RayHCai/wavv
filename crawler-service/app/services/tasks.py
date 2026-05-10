@@ -9,6 +9,7 @@ Tasks:
 
 import asyncio
 import xml.etree.ElementTree as ET
+from collections.abc import Callable
 from datetime import UTC, datetime
 
 import httpx
@@ -77,11 +78,13 @@ async def _detect_feed_delta(
                 resp = await client.get(url, follow_redirects=True)
                 resp.raise_for_status()
 
-                if url_type == 'feed' and _parse_feed_for_delta(resp.text, cutoff):
+                if url_type == 'feed' and _has_xml_delta(
+                    resp.text, cutoff, has_entries_since
+                ):
                     logger.info('feed_delta_detected', url=url)
                     return True
-                if url_type == 'sitemap' and _parse_sitemap_for_delta(
-                    resp.text, cutoff
+                if url_type == 'sitemap' and _has_xml_delta(
+                    resp.text, cutoff, has_urls_modified_since
                 ):
                     logger.info('sitemap_delta_detected', url=url)
                     return True
@@ -96,22 +99,17 @@ async def _detect_feed_delta(
     return False
 
 
-def _parse_feed_for_delta(xml_text: str, cutoff: datetime) -> bool:
-    """Parse an RSS/Atom feed and return True if any entry is newer than *cutoff*."""
+def _has_xml_delta(
+    xml_text: str,
+    cutoff: datetime,
+    checker: Callable[[ET.Element, datetime], bool],
+) -> bool:
+    """Parse XML and return True if *checker* finds content newer than *cutoff*."""
     try:
         root = ET.fromstring(xml_text)
     except ET.ParseError:
         return False
-    return has_entries_since(root, cutoff)
-
-
-def _parse_sitemap_for_delta(xml_text: str, cutoff: datetime) -> bool:
-    """Parse a sitemap XML and return True if any URL was modified after *cutoff*."""
-    try:
-        root = ET.fromstring(xml_text)
-    except ET.ParseError:
-        return False
-    return has_urls_modified_since(root, cutoff)
+    return checker(root, cutoff)
 
 
 # ── Celery tasks ───────────────────────────────────────────────────────────────

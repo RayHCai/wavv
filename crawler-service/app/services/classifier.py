@@ -210,19 +210,6 @@ class ClassifyDecision:
 # ── Scope helpers ─────────────────────────────────────────────────────────────
 
 
-def _matches_allowed_paths(
-    url: str, source_config: dict, *, path: str | None = None
-) -> bool:
-    """Return True if the URL's path matches at least one allowedPathPattern."""
-    allowed = source_config.get('allowedPathPatterns', [])
-    if not allowed:
-        return True  # no restrictions → allow all
-
-    if path is None:
-        path = urlparse(url).path
-    return any(fnmatch(path, pat) for pat in allowed)
-
-
 def _matches_denied_paths(
     url: str, source_config: dict, *, path: str | None = None
 ) -> bool:
@@ -304,7 +291,8 @@ def compute_deterministic_score(
     # ── Tier 5: domain-specific boosts (seed path proximity) ──
     url_path = _url_path if _url_path is not None else urlparse(url).path
     for seed in source_config.get('seedUrls', []):
-        if url_path.startswith(seed.rstrip('/')):
+        seed_path = urlparse(seed).path.rstrip('/')
+        if seed_path and url_path.startswith(seed_path):
             score += _SCORE_SEED_PATH_PROXIMITY
             break
 
@@ -372,14 +360,6 @@ def classify_link(
     url_path = urlparse(url).path
 
     # ── Scope checks ──
-    if not _matches_allowed_paths(url, source_config, path=url_path):
-        logger.debug('classify_skip', url=url, reason='out_of_scope')
-        return ClassifyDecision(
-            action=ClassifyAction.SKIP,
-            url_type='UNKNOWN',
-            confidence=1.0,
-            reason='out_of_scope',
-        )
     if _matches_denied_paths(url, source_config, path=url_path):
         logger.debug('classify_skip', url=url, reason='denied_path')
         return ClassifyDecision(

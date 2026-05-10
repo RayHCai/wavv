@@ -95,12 +95,6 @@ class BaseAPIClient:
         """Make a PUT request."""
         return await self.make_request(endpoint, 'PUT', data, params)
 
-    async def delete(
-        self, endpoint: str, params: dict[str, str] | None = None
-    ) -> dict[str, Any]:
-        """Make a DELETE request."""
-        return await self.make_request(endpoint, 'DELETE', params=params)
-
     async def patch(
         self,
         endpoint: str,
