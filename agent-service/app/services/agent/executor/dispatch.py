@@ -22,11 +22,6 @@ from typing import Any
 
 from app.core.constants import ToolName
 from app.schemas.types import CallBudget, TaskRequest
-from app.services.agent.llm_utils import (
-    extract_text,
-    has_budget,
-    traced_llm_call,
-)
 from app.services.agent.tools import bash, download, file_tools, mcp_client, python_tool
 from app.services.agent.tools.docling_utils import (
     extract_docling_text,
@@ -38,16 +33,12 @@ from .constants import (
     _EVIDENCE_TOOL_SCHEMA,
     _HUMAN_INPUT_TOOL_SCHEMA,
     _INFORMATION_NEEDS_TOOL_SCHEMA,
-    _INSPECT_RETRIEVALS_TOOL_SCHEMA,
-    _LOOKUP_SKILL_TOOL_SCHEMA,
-    _MATERIALIZATION_MODEL,
     _MATERIALIZATION_SUBDIR,
     _MCP_CHEAP_PATTERNS,
     _MCP_EXPENSIVE_PATTERNS,
-    _SCRATCH_PAD_TOOL_SCHEMA,
-    _SEARCH_HISTORY_TOOL_SCHEMA,
+    _NOTES_TOOL_SCHEMA,
+    _RECORD_FACT_TOOL_SCHEMA,
     _SUBMIT_OUTPUT_TOOL_SCHEMA,
-    _SUMMARY_SINGLE_PASS_LIMIT,
     _TOOL_COST_TIERS,
 )
 
@@ -521,20 +512,18 @@ def _extract_readable_for_summary(content: str) -> str:
 # dismissed as "irrelevant metadata."
 _NAVIGATION_TOOLS: frozenset[str] = frozenset(
     {
-        'get_tasks',
-        'get_task',
-        'list_sections',
-        'get_project',
-        'get_projects',
-        'list_project_members',
+        'search_project_management',
+        'get_pm_entity',
     }
 )
 
-# Task comment tools get a DIFFERENT materialization prompt that preserves
-# the full comment text bodies — comments often contain the direct answer.
-_COMMENT_TOOLS: frozenset[str] = frozenset(
+# Comment-bearing entity fetches get a DIFFERENT materialization prompt that
+# preserves the full comment text bodies — comments often contain the
+# direct answer.  Detected at runtime by checking get_pm_entity inputs.
+_COMMENT_ENTITY_TYPES: frozenset[str] = frozenset(
     {
-        'list_task_comments',
+        'comment',
+        'task_comments',
     }
 )
 
@@ -549,145 +538,7 @@ _RETRIEVAL_TOOLS: frozenset[str] = frozenset(
 )
 
 
-_DOCLING_EXTRACT_TOOL = 'download_file_docling_extract'
-
-
-def _build_summary_prompt(
-    tool_name: str,
-    task_description: str,
-    summary_content: str,
-) -> str:
-    """Build the Haiku summary prompt for materialization."""
-    _inner = (
-        mcp_client.strip_mcp_prefix(tool_name)
-        if mcp_client.is_mcp_tool(tool_name)
-        else tool_name
-    )
-    _is_nav = _inner in _NAVIGATION_TOOLS
-    _is_comment = _inner in _COMMENT_TOOLS
-    _is_retrieval = _inner in _RETRIEVAL_TOOLS
-    _is_docling_extract = tool_name == _DOCLING_EXTRACT_TOOL
-
-    if _is_docling_extract:
-        return (
-            f'Given the question: "{task_description}"\n\n'
-            'This is the extracted text from a downloaded document '
-            '(OCR/Docling format). The document may be a tax form, '
-            'financial statement, or legal document.\n\n'
-            'Extract ALL data values from this content that could be '
-            'relevant to answering the question:\n'
-            '- ALL dollar amounts with their line/field labels\n'
-            '- ALL percentages, ratios, and dates\n'
-            '- Form type, form number, tax year, filing period\n'
-            '- Entity names, EINs, SSNs, account numbers\n'
-            '- Section/schedule/line references\n'
-            '- Calculation breakdowns and component values\n\n'
-            'CRITICAL: Do NOT skip values just because they seem '
-            'unrelated — the downstream task may need any of them. '
-            'Format as a bullet list of "field/label: value" pairs.\n\n'
-            f'Content (first 6000 chars):\n{summary_content[:6000]}'
-        )
-    if _is_retrieval:
-        return (
-            f'Given the question: "{task_description}"\n\n'
-            'This content contains RETRIEVAL RESULTS (RAG chunks) from a '
-            'document search. These chunks are DISCOVERY data — they show '
-            'which documents exist and what they contain at a high level, '
-            'but may not include the full detail needed to answer the '
-            'question.\n\n'
-            'Extract:\n'
-            '1. ALL relevant data values (amounts, dates, names, references)\n'
-            '2. ALL document_id and chunk_id identifiers\n'
-            '3. For each document referenced, note its filename/form type\n\n'
-            'CRITICAL: End your summary with a section:\n'
-            '** DOCUMENTS TO DOWNLOAD FOR FULL DATA **\n'
-            'List each unique document_id + filename that may contain '
-            'detailed breakdowns, line items, or supporting schedules '
-            'needed to fully answer the question. These documents should '
-            'be downloaded and parsed for authoritative values.\n\n'
-            f'Content (first 6000 chars):\n{summary_content[:6000]}'
-        )
-    if _is_comment:
-        return (
-            f'Given the question: "{task_description}"\n\n'
-            'This content contains TASK COMMENTS from a project '
-            'management tool. Comments often contain the direct '
-            'answer, analysis, rules, regulatory references, or '
-            'critical context provided by team members.\n\n'
-            'Extract ALL comment text bodies IN FULL, preserving:\n'
-            '- The complete text of each comment (do NOT summarize '
-            'or truncate comment bodies — they are primary data)\n'
-            '- Author name for each comment\n'
-            '- Any regulatory references, section numbers, rules, '
-            'or amounts mentioned\n'
-            '- Any linked file names and IDs mentioned in comments\n\n'
-            'Flag comments whose content appears to directly answer '
-            'the question with "** ANSWER CANDIDATE **".\n\n'
-            'Format each comment as:\n'
-            '- [Author]: <full comment text>\n\n'
-            f'Content (first 6000 chars):\n{summary_content[:6000]}'
-        )
-    if _is_nav:
-        return (
-            f'Given the question: "{task_description}"\n\n'
-            'This content is NAVIGATION METADATA from a project '
-            'management tool (task lists, sections, project structure). '
-            'It does NOT contain the answer directly — it contains '
-            'pointers to WHERE the answer might be found.\n\n'
-            'Extract a compact index of ALL items, preserving for each:\n'
-            '- task/item name and ID\n'
-            '- section name and ID\n'
-            '- status, OTP code, or other classification fields\n'
-            '- linked file names and IDs\n'
-            '- any fields whose name relates to the question above\n\n'
-            'Flag items whose name or description appears relevant to '
-            'the question with "** RELEVANT **" so the agent knows '
-            'which to follow up on with get_task or document download.\n\n'
-            'Format as a bullet list. Include ALL IDs verbatim.\n\n'
-            f'Content (first 6000 chars):\n{summary_content[:6000]}'
-        )
-    if task_description:
-        return (
-            f'Given the question: "{task_description}"\n\n'
-            'Extract ALL content from this document that directly '
-            'supports answering the question above. Relevant content '
-            'includes:\n'
-            '- Dollar amounts, percentages, dates, and numeric values\n'
-            '- Rules, regulations, statutory references, and code sections '
-            '(e.g. IRC §, Treas. Reg., ASC, GAAP references)\n'
-            '- Methodology descriptions, calculation procedures, and '
-            'formulas that explain HOW something is determined\n'
-            '- Definitions, criteria, thresholds, and conditions\n'
-            '- Entity names, jurisdictions, and classifications\n\n'
-            'If the content contains a text paragraph explaining a rule, '
-            'method, or procedure, reproduce it in full — do NOT dismiss '
-            'it as "no relevant data" just because it lacks dollar amounts.\n\n'
-            'Format as a bullet list of "field: value" pairs. '
-            'IMPORTANT: If any value appears under a [N] citation '
-            'header (e.g. [1], [2]), include that marker next to the '
-            'value so the source is preserved.\n'
-            'IMPORTANT: Always include document_id, task_id, '
-            'project_id, chunk_id, original_filename, and any other '
-            'identifier fields found in the content.'
-            '\n\n'
-            f'Content (first 6000 chars):\n{summary_content[:6000]}'
-        )
-    return (
-        'Extract and list the key data values from this content: '
-        'identifiers (EIN, SSN, account numbers), dollar amounts, '
-        'dates, names, form numbers/types, and any other concrete '
-        'values that a downstream task might need. Format as a '
-        'bullet list of "field: value" pairs. Then in one sentence '
-        'describe the document structure. '
-        'IMPORTANT: If any value appears under a [N] citation '
-        'header (e.g. [1], [2]), include that marker next to the '
-        'value so the source is preserved.\n'
-        'IMPORTANT: Always include document_id, task_id, '
-        'project_id, chunk_id, original_filename, and any other '
-        'identifier fields found in the content.'
-        '\n\n'
-        f'Content (first 6000 chars):\n{summary_content[:6000]}'
-    )
+# (Haiku summary prompt removed — materialization writes verbatim, no summarization)
 
 
 def materialize_tool_result(
@@ -695,77 +546,28 @@ def materialize_tool_result(
     tool_name: str,
     round_num: int,
     workspace_dir: str,
-    call_budget: CallBudget | None,
-    tracer: Any | None = None,
-    parent_span: Any | None = None,
-    task_description: str = '',
-    materialization_cache: dict[str, str] | None = None,
+    _call_budget: CallBudget | None = None,
+    _tracer: Any | None = None,
+    _parent_span: Any | None = None,
+    _task_description: str = '',
+    _materialization_cache: dict[str, str] | None = None,
 ) -> tuple[str, str]:
-    """Write a large tool result to a workspace file and return a summary.
+    """Write a large tool result to a workspace file and return a stub.
 
-    The full content is persisted as a structured JSON file under
-    ``{workspace_dir}/context/``.  A Haiku summary replaces the inline
-    content in the conversation, reducing context pressure.
+    The full content is persisted verbatim as a JSON file under
+    ``{workspace_dir}/context/``.  A short stub replaces the inline content
+    in the conversation.  No Haiku summary is produced — the model reads the
+    file directly via python3 when it needs specific values.
 
-    When *task_description* is provided the summary prompt is scoped to
-    the user's question so that only relevant values are extracted.
-
-    Returns ``(replacement_content, summary)`` — the replacement string
-    for the message content and the raw summary text (for scratch-pad
-    auto-population).
+    Returns ``(replacement_content, '')``.  The second element (summary) is
+    kept for API compat but is always empty — auto-capture is removed.
     """
-    if materialization_cache is None:
-        materialization_cache = {}
     content_hash = _hashlib.sha256(content.encode()).hexdigest()[:8]
     safe_name = re.sub(r'[^a-zA-Z0-9_-]', '_', tool_name)
     filename = f'{safe_name}_{round_num}_{content_hash}.json'
     context_dir = _Path(workspace_dir) / _MATERIALIZATION_SUBDIR
     context_dir.mkdir(parents=True, exist_ok=True)
     file_path = str(context_dir / filename)
-
-    # Check materialization cache first — skip Haiku if we've already
-    # summarised the same content in a prior round.
-    cached_summary = materialization_cache.get(content_hash)
-    if cached_summary:
-        logger.info(
-            'Materialization cache hit for %s (hash=%s)', tool_name, content_hash
-        )
-        summary = cached_summary
-    else:
-        # Attempt Haiku summary
-        summary = ''
-        if has_budget(call_budget, 10):
-            # Pre-process: extract readable text from Docling JSON so that
-            # the 6000-char window contains actual content, not schema metadata.
-            summary_content = _extract_readable_for_summary(content)
-            summary_prompt = _build_summary_prompt(
-                tool_name,
-                task_description,
-                summary_content,
-            )
-            try:
-                mat_response = traced_llm_call(
-                    model=_MATERIALIZATION_MODEL,
-                    max_tokens=512,
-                    messages=[{'role': 'user', 'content': summary_prompt}],
-                    call_budget=call_budget,
-                    tracer=tracer,
-                    trace_name='materialize_summary',
-                    parent_span=parent_span,
-                )
-                summary = extract_text(mat_response)
-            except Exception:
-                logger.debug(
-                    'Haiku summary for materialization failed -- using prefix',
-                    exc_info=True,
-                )
-
-        # Fallback summary if Haiku unavailable or failed
-        if not summary.strip():
-            summary = content[:500].replace('\n', ' ')
-
-        # Store in cache for future dedup
-        materialization_cache[content_hash] = summary.strip()
 
     # Detect document type heuristically
     doc_type = 'unknown'
@@ -779,13 +581,12 @@ def materialize_tool_result(
     elif any(kw in content_lower for kw in ('pdf', 'page ')):
         doc_type = 'pdf_extract'
 
-    # Write structured JSON file
+    # Write verbatim JSON file — no Haiku summary
     materialized = {
         'source_tool': tool_name,
         'round_num': round_num,
         'doc_type': doc_type,
         'content': content,
-        'summary': summary.strip(),
     }
     with _Path(file_path).open('w', encoding='utf-8') as f:
         _json_mod.dump(materialized, f, indent=2)
@@ -797,8 +598,6 @@ def materialize_tool_result(
         file_path,
     )
 
-    _summary = summary.strip()
-
     # Detect retrieval tools — their results are discovery data, not final.
     _inner = (
         mcp_client.strip_mcp_prefix(tool_name)
@@ -809,145 +608,19 @@ def materialize_tool_result(
 
     if _is_retrieval:
         result_content = (
-            f'[Materialized to file: {file_path}]\n\n'
-            f'Summary: {_summary}\n\n'
-            'These are RETRIEVAL (RAG) results — discovery data only. '
-            'DOWNLOAD the source documents identified above to get '
-            'the full data (line-item breakdowns, schedules, supporting '
-            'details). Use mcp_get_document_ocr_download_url + download_file '
-            'to retrieve the actual documents. Do NOT produce final output '
-            'from retrieval summaries alone when detailed breakdowns are needed.'
+            f'[Saved to {file_path}]\n'
+            f'{doc_type}: {tool_name} retrieval result, round {round_num}.\n'
+            'Use python3 to read the file for specific values.\n'
+            'Note: these are RAG results — download source documents '
+            'for line-item breakdowns and detailed schedules.'
         )
     else:
         result_content = (
-            f'[Materialized to file: {file_path}]\n\n'
-            f'Summary: {_summary}\n\n'
-            'Use python3 to read the file only if the summary above is '
-            'missing specific values you need.'
+            f'[Saved to {file_path}]\n'
+            f'{doc_type}: {tool_name} result, round {round_num}.\n'
+            'Use python3 to read the file if you need specific values.'
         )
-    return result_content, _summary
-
-
-# ---------------------------------------------------------------------------
-# Multi-segment Docling summarization
-# ---------------------------------------------------------------------------
-
-_DOCLING_SEGMENT_SIZE = 5500  # chars per segment (leaves room for prompt)
-_DOCLING_SEGMENT_OVERLAP = 500  # overlap to avoid missing boundary values
-_DOCLING_MAX_SEGMENTS = 8  # cap Haiku calls per download
-_DOCLING_MIN_BUDGET_FOR_MULTI = 15  # minimum remaining calls for multi-segment
-
-
-def summarize_docling_segments(
-    extracted_text: str,
-    task_description: str,
-    call_budget: Any | None,
-    tracer: Any | None,
-    parent_span: Any | None,
-) -> str:
-    """Summarize a large Docling document in multiple segments.
-
-    Divides *extracted_text* into overlapping segments, summarizes each
-    with a task-focused Haiku call, and concatenates the results.
-    Falls back to head+tail sampling when budget is tight.
-    """
-    text_len = len(extracted_text)
-
-    # Short text — single pass is sufficient
-    if text_len <= _SUMMARY_SINGLE_PASS_LIMIT:
-        return _single_segment_summary(
-            extracted_text, task_description, call_budget, tracer, parent_span
-        )
-
-    # Budget-constrained fallback: head + tail sampling
-    if not has_budget(call_budget, _DOCLING_MIN_BUDGET_FOR_MULTI):
-        head = extracted_text[:4000]
-        tail = extracted_text[-2000:]
-        combined = head + '\n\n[... middle content omitted ...]\n\n' + tail
-        return _single_segment_summary(
-            combined, task_description, call_budget, tracer, parent_span
-        )
-
-    # Build overlapping segments
-    segments: list[str] = []
-    pos = 0
-    while pos < text_len and len(segments) < _DOCLING_MAX_SEGMENTS:
-        end = min(pos + _DOCLING_SEGMENT_SIZE, text_len)
-        segments.append(extracted_text[pos:end])
-        pos = end - _DOCLING_SEGMENT_OVERLAP
-        if pos >= text_len:
-            break
-
-    # Summarize each segment
-    segment_summaries: list[str] = []
-    for i, segment in enumerate(segments):
-        prompt = (
-            f'Given the question: "{task_description}"\n\n'
-            f'This is segment {i + 1}/{len(segments)} of a downloaded '
-            f'document (Docling OCR format).\n\n'
-            'Extract ALL values relevant to the question:\n'
-            '- Dollar amounts, percentages, dates, numeric values\n'
-            '- Form/schedule names, section/line references\n'
-            '- Entity names, EINs, jurisdictions\n'
-            '- Calculation details, methodology descriptions\n\n'
-            'If this segment has no relevant content, reply with '
-            '"[no relevant content in this segment]".\n\n'
-            f'Content:\n{segment}'
-        )
-        try:
-            resp = traced_llm_call(
-                model=_MATERIALIZATION_MODEL,
-                max_tokens=400,
-                messages=[{'role': 'user', 'content': prompt}],
-                call_budget=call_budget,
-                tracer=tracer,
-                trace_name=f'docling_segment_{i + 1}',
-                parent_span=parent_span,
-            )
-            seg_summary = extract_text(resp).strip()
-            if seg_summary and 'no relevant content' not in seg_summary.lower():
-                segment_summaries.append(
-                    f'[Segment {i + 1}/{len(segments)}]\n{seg_summary}'
-                )
-        except Exception:
-            logger.debug(
-                'Docling segment %d/%d summarization failed',
-                i + 1,
-                len(segments),
-                exc_info=True,
-            )
-
-    if not segment_summaries:
-        return extracted_text[:500].replace('\n', ' ')
-
-    return '\n\n'.join(segment_summaries)
-
-
-def _single_segment_summary(
-    text: str,
-    task_description: str,
-    call_budget: Any | None,
-    tracer: Any | None,
-    parent_span: Any | None,
-) -> str:
-    """Single-pass Haiku summary of a short text segment."""
-    if not has_budget(call_budget, 10):
-        return text[:500].replace('\n', ' ')
-
-    prompt = _build_summary_prompt(_DOCLING_EXTRACT_TOOL, task_description, text)
-    try:
-        resp = traced_llm_call(
-            model=_MATERIALIZATION_MODEL,
-            max_tokens=512,
-            messages=[{'role': 'user', 'content': prompt}],
-            call_budget=call_budget,
-            tracer=tracer,
-            trace_name='docling_single_summary',
-            parent_span=parent_span,
-        )
-        return extract_text(resp).strip()
-    except Exception:
-        return text[:500].replace('\n', ' ')
+    return result_content, ''
 
 
 # ---------------------------------------------------------------------------
@@ -1084,14 +757,11 @@ def build_tool_schemas(
     if ToolName.MCP_CLIENT in allowed_tools and mcp_tools:
         _add_unique(mcp_client.mcp_tools_to_anthropic_schemas(mcp_tools))
 
-    # 4. Always-present internal tools (scratch pad, history search, skill
-    #    lookup, evidence ledger, and human-in-the-loop)
+    # 4. Always-present internal tools (notes, facts, evidence ledger, human-in-the-loop)
     _add_unique(
         [
-            _SCRATCH_PAD_TOOL_SCHEMA,
-            _SEARCH_HISTORY_TOOL_SCHEMA,
-            _INSPECT_RETRIEVALS_TOOL_SCHEMA,
-            _LOOKUP_SKILL_TOOL_SCHEMA,
+            _NOTES_TOOL_SCHEMA,
+            _RECORD_FACT_TOOL_SCHEMA,
             _EVIDENCE_TOOL_SCHEMA,
             _HUMAN_INPUT_TOOL_SCHEMA,
             _INFORMATION_NEEDS_TOOL_SCHEMA,

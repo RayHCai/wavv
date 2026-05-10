@@ -8,6 +8,8 @@ from typing import Any
 from app.schemas.types import (
     CallBudget,
     EvidenceEntry,
+    FactsStore,
+    Notes,
     PlanOutput,
     ProgressTracker,
     SkillConfig,
@@ -199,3 +201,9 @@ class ExecutionState:
     replan_fire_counts: dict[str, int] = field(default_factory=dict)
     pending_uploads: list[dict] = field(default_factory=list)
     _retrieval_quality_warned: bool = False
+
+    # --- New context-engineering tiers ---
+    # notes: free-form prose workspace (notes.md on disk)
+    # facts: structured key-value facts table
+    notes: Notes | None = None
+    facts: FactsStore = field(default_factory=FactsStore)

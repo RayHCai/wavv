@@ -3,6 +3,7 @@ from __future__ import annotations
 import threading
 import uuid
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, PrivateAttr
@@ -905,6 +906,102 @@ class ProgressTracker(BaseModel):
     def has_progress_since(self, round_num: int) -> bool:
         """True if any events were recorded after the given round."""
         return any(e.round_num > round_num for e in self.events)
+
+
+# ---------------------------------------------------------------------------
+# Notes — free-form markdown workspace (replaces StructuredScratchPad tool)
+# ---------------------------------------------------------------------------
+
+
+class Notes:
+    """Free-form notes.md file wrapper.
+
+    The model writes prose directly; no sections, no schema.
+    The first 2k chars are rendered into context every round.
+    """
+
+    def __init__(self, workspace_dir: str) -> None:
+        self._path = Path(workspace_dir) / 'notes.md'
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+
+    def write(self, content: str) -> None:
+        self._path.write_text(content, encoding='utf-8')
+
+    def append(self, content: str) -> None:
+        existing = self.read()
+        separator = '\n\n' if existing else ''
+        self._path.write_text(existing + separator + content, encoding='utf-8')
+
+    def read(self) -> str:
+        if not self._path.exists():
+            return ''
+        return self._path.read_text(encoding='utf-8')
+
+    def read_cap(self, max_chars: int = 2000) -> str:
+        text = self.read()
+        if not text:
+            return ''
+        if len(text) <= max_chars:
+            return text
+        return (
+            text[:max_chars]
+            + f'\n\n... [notes.md truncated — {len(text)} total chars. Use notes(action="read") to see all.]'
+        )
+
+    @property
+    def path(self) -> str:
+        return str(self._path)
+
+
+# ---------------------------------------------------------------------------
+# FactsStore — structured key-value facts table (distinct from Notes)
+# ---------------------------------------------------------------------------
+
+
+class FactsStore:
+    """Structured key-value facts table.
+
+    Survives context truncation because it is re-injected every round.
+    Renders as a markdown table. Use for numbers, amounts, dates, names, IDs.
+    """
+
+    def __init__(self) -> None:
+        self._facts: dict[str, dict[str, Any]] = {}
+        self._lock = threading.Lock()
+
+    def record(
+        self, field: str, value: str, source_id: str, round_num: int = 0
+    ) -> None:
+        with self._lock:
+            self._facts[field] = {
+                'value': value,
+                'source_id': source_id,
+                'round_num': round_num,
+            }
+
+    def to_table(self) -> str:
+        with self._lock:
+            if not self._facts:
+                return ''
+            rows = ['| Field | Value | Source |', '|-------|-------|--------|']
+            for field, data in self._facts.items():
+                val = str(data['value']).replace('|', '\\|')
+                src = str(data['source_id']).replace('|', '\\|')
+                field_escaped = field.replace('|', '\\|')
+                rows.append(f'| {field_escaped} | {val} | {src} |')
+            return '\n'.join(rows)
+
+    def count(self) -> int:
+        with self._lock:
+            return len(self._facts)
+
+    def get(self, field: str) -> dict[str, Any] | None:
+        with self._lock:
+            return self._facts.get(field)
+
+    def all_facts(self) -> dict[str, dict[str, Any]]:
+        with self._lock:
+            return dict(self._facts)
 
 
 # Sub-agent models — budget slicing, specs, and results

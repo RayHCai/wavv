@@ -40,7 +40,6 @@ from .constants import (
     _INFORMATION_NEEDS_TOOL_NAME,
     _INSPECT_RETRIEVALS_TOOL_NAME,
     _KEYWORD_DUMP_MIN_WORDS,
-    _LOOKUP_SKILL_TOOL_NAME,
     _LOW_RELEVANCE_REFIRE_THRESHOLD,
     _LOW_RELEVANCE_SCORE_THRESHOLD,
     _MATERIALIZATION_MODEL,
@@ -48,14 +47,12 @@ from .constants import (
     _MATERIALIZATION_THRESHOLD,
     _MAX_CITATION_REJECTIONS,
     _MAX_METADATA_LEAK_REJECTIONS,
-    _NEGATIVE_FINDING_MAX_LEN,
+    _NOTES_TOOL_NAME,
+    _RECORD_FACT_TOOL_NAME,
     _RETRIEVAL_TOOL_NAMES,
-    _SCRATCH_PAD_TOOL_NAME,
-    _SEARCH_HISTORY_TOOL_NAME,
     _SMALL_FILE_MAX_ROWS,
     _SPIRAL_REPEAT_THRESHOLD,
     _SUBMIT_OUTPUT_TOOL_NAME,
-    _SUMMARY_SINGLE_PASS_LIMIT,
     _TRANSIENT_CIRCUIT_BREAKER_THRESHOLD,
 )
 from .dispatch import (
@@ -73,7 +70,6 @@ from .evidence import (
     _register_linked_documents,
     _register_web_source,
 )
-from .history import _search_conversation_history
 from .recovery import (
     _is_valid_json,
     _recover_json_output,
@@ -90,12 +86,8 @@ logger = logging.getLogger(__name__)
 # extracted_values_count and triggering false sufficiency signals.
 _NAVIGATION_TOOL_NAMES = frozenset(
     {
-        'get_tasks',
-        'get_task',
-        'list_sections',
-        'get_project',
-        'get_projects',
-        'list_project_members',
+        'search_project_management',
+        'get_pm_entity',
     }
 )
 
@@ -127,97 +119,15 @@ def _is_negative_summary(summary: str) -> bool:
     return any(pat in first_sentence for pat in _NEGATIVE_SUMMARY_PATTERNS)
 
 
-# MCP inner tool names whose results carry high-value text content
+# Entity types whose get_pm_entity results carry high-value text content
 # (comments) that should be auto-persisted to scratch pad.  This prevents
 # the answer from being lost when the full tool result is evicted during
 # context truncation.
-_COMMENT_TOOLS: frozenset[str] = frozenset({'list_task_comments'})
+_COMMENT_ENTITY_TYPES: frozenset[str] = frozenset({'comment', 'task_comments'})
 
 
-def _auto_extract_comment_text(
-    tool_name: str,
-    raw_output: Any,
-    scratch_pad: Any | None,
-    round_num: int,
-) -> None:
-    """Extract comment text bodies from list_task_comments results.
-
-    Task comments are a high-value data source — they often contain the
-    direct answer, rules, references, or prior analysis.  This function
-    persists comment bodies to a dedicated scratch pad section so they
-    survive context truncation.
-    """
-    if scratch_pad is None:
-        return
-
-    inner_name = (
-        mcp_client.strip_mcp_prefix(tool_name)
-        if mcp_client.is_mcp_tool(tool_name)
-        else tool_name
-    )
-    if inner_name not in _COMMENT_TOOLS:
-        return
-
-    # Parse the output
-    data = raw_output
-    if isinstance(data, str):
-        try:
-            data = json.loads(data)
-        except (json.JSONDecodeError, ValueError):
-            return
-    if isinstance(data, list):
-        for item in data:
-            if isinstance(item, dict) and item.get('type') == 'text':
-                with contextlib.suppress(json.JSONDecodeError, ValueError):
-                    data = json.loads(item['text'])
-                break
-
-    if not isinstance(data, dict):
-        return
-
-    # Extract comments from various response shapes
-    comments = data.get('comments', data.get('data', []))
-    if isinstance(comments, dict):
-        comments = comments.get('comments', [])
-    if not isinstance(comments, list):
-        return
-
-    lines: list[str] = []
-    for comment in comments[:20]:  # cap to avoid bloat
-        if not isinstance(comment, dict):
-            continue
-        # Extract author and text
-        _author_field = comment.get('author')
-        if isinstance(_author_field, dict):
-            author = (
-                comment.get('authorName')
-                or comment.get('author_name')
-                or _author_field.get('name', '')
-            )
-        else:
-            author = (
-                comment.get('authorName')
-                or comment.get('author_name')
-                or (str(_author_field) if _author_field else '')
-            )
-        text = comment.get('text', comment.get('content', comment.get('body', '')))
-        if not text or not isinstance(text, str):
-            continue
-        # Truncate very long comments but keep substance
-        text_clean = text.strip()[:1000]
-        author_str = f' ({author})' if author else ''
-        lines.append(f'- Comment{author_str}: {text_clean}')
-
-    if not lines:
-        return
-
-    section_content = f'[task comments @ round {round_num}]\n' + '\n'.join(lines)
-    scratch_pad.append_section('_task_comments', section_content, round_num)
-    logger.info(
-        'Auto-extracted %d comment text(s) from %s into scratch pad',
-        len(lines),
-        tool_name,
-    )
+# (auto-extract comment text removed — task comments appear verbatim in tool results;
+#  agent writes relevant values to notes/record_fact directly)
 
 
 # ---------------------------------------------------------------------------
@@ -232,20 +142,17 @@ _DOCLING_AUTO_EXTRACTED_SENTINEL = '[docling-auto-extracted]'
 def _auto_extract_docling_download(
     output: dict,
     *,
-    scratch_pad: Any | None,  # noqa: ARG001
     round_num: int,
     workspace_dir: str | None,
     call_budget: Any | None,
     tracer: Any | None,
     parent_span: Any | None,
     task_description: str,
-    materialization_cache: dict[str, str] | None,
 ) -> str | None:
     """Auto-extract text from a downloaded Docling JSON file.
 
     Called after ``download_file`` succeeds.  If the downloaded file is
-    Docling JSON, extracts text content, materializes it, summarizes it
-    (multi-segment for large docs), and persists to scratch pad.
+    Docling JSON, extracts text content and materializes it verbatim to disk.
 
     Returns an augmented result-content string to replace the download
     metadata, or ``None`` if the file is not Docling JSON.
@@ -273,32 +180,18 @@ def _auto_extract_docling_download(
     size_bytes = output.get('size_bytes', 0)
 
     # --- Materialize extracted text to workspace file ---
-    mat_summary = ''
     result_body = ''
     if workspace_dir:
         mat_content = f'[Docling text extracted from {filename}]\n{extracted_text}'
-        result_body, mat_summary = materialize_tool_result(
+        result_body, _ = materialize_tool_result(
             content=mat_content,
             tool_name='download_file_docling_extract',
             round_num=round_num,
             workspace_dir=workspace_dir,
-            call_budget=call_budget,
-            tracer=tracer,
-            parent_span=parent_span,
-            task_description=task_description,
-            materialization_cache=materialization_cache,
-        )
-
-    # --- Multi-segment summarization for large documents ---
-    if len(extracted_text) > _SUMMARY_SINGLE_PASS_LIMIT and not mat_summary.strip():
-        from .dispatch import summarize_docling_segments
-
-        mat_summary = summarize_docling_segments(
-            extracted_text,
-            task_description,
-            call_budget,
-            tracer,
-            parent_span,
+            _call_budget=call_budget,
+            _tracer=tracer,
+            _parent_span=parent_span,
+            _task_description=task_description,
         )
 
     # If materialization didn't happen, build inline preview
@@ -769,8 +662,7 @@ def _materialize_retrieval_digest(
 
     lines.append(
         'If any key values above (amounts, dates, IDs, names) are needed '
-        'for your answer, note them in scratch_pad extracted_values now. '
-        'For full text, use search_conversation_history later.'
+        'for your answer, record them with record_fact and note context in notes.'
     )
 
     digest = '\n'.join(lines)
@@ -881,7 +773,6 @@ def process_response_blocks(
     tracer = ctx.tracer
     mcp_tools = ctx.mcp_tools
     download_manifest = ctx.download_manifest
-    scratch_pad = ctx.scratch_pad
     workspace_dir = ctx.workspace_dir
     parent_span = ctx.parent_span
     max_tool_rounds = ctx.max_tool_rounds
@@ -1284,312 +1175,69 @@ def process_response_blocks(
                 )
                 continue
 
-            # --- Scratch pad tool (handled locally) ---
-            if block.name == _SCRATCH_PAD_TOOL_NAME:
-                sp_action = block.input.get('action')
-                sp_section = block.input.get('section', '')
-                sp_content = block.input.get('content', '')
-
-                if sp_action == 'write_section' and scratch_pad is not None:
-                    # Write-protection: during degraded context, convert
-                    # writes to extracted_values into appends to prevent
-                    # overwriting good data with a lossy version.
-                    _old_ev_count = 0
-                    progress_tracker.record_write(round_num)
-                    if sp_section == 'extracted_values' and state.context_truncated:
-                        scratch_pad.append_section(sp_section, sp_content, round_num)
-                        state.calls.retrievals_since_last_write = 0
-                        result_text = (
-                            f'Section "{sp_section}" written '
-                            f'(appended — context was truncated, '
-                            f'preserving existing entries).'
-                        )
-                    else:
-                        # Track existing line count for diff warning
-                        if sp_section == 'extracted_values':
-                            _old_ev_count = scratch_pad.extracted_values_count()
-                        scratch_pad.write_section(sp_section, sp_content, round_num)
-                        state.calls.retrievals_since_last_write = 0
-                        result_text = (
-                            f'Section "{sp_section}" written ({len(sp_content)} chars).'
-                        )
-                        # Diff warning: alert when many entries were dropped
-                        if sp_section == 'extracted_values' and _old_ev_count > 0:
-                            _new_count = scratch_pad.extracted_values_count()
-                            _dropped = _old_ev_count - _new_count
-                            if _dropped > _EV_DROP_WARN_THRESHOLD:
-                                result_text += (
-                                    f'\n\nNote: this write removed '
-                                    f'{_dropped} existing entries. If '
-                                    f'unintentional, call read_section to '
-                                    f'review and re-add any needed entries.'
-                                )
-
-                    # Detect negative-only writes to extracted_values.
-                    # If the agent writes "nothing found" / "no data" /
-                    # "empty" but has previously retrieved content, nudge
-                    # it to write the actual content instead.
-                    _is_negative = False
-                    if sp_section == 'extracted_values' and sp_content:
-                        _neg_patterns = (
-                            'nothing found',
-                            'no relevant',
-                            'no data',
-                            'empty',
-                            'not found',
-                            'no results',
-                            'no information',
-                            'could not find',
-                            'unable to find',
-                        )
-                        _content_lower = sp_content.lower().strip()
-                        _is_negative = len(
-                            sp_content.strip()
-                        ) < _NEGATIVE_FINDING_MAX_LEN and any(
-                            p in _content_lower for p in _neg_patterns
-                        )
-                        if _is_negative:
-                            result_text += (
-                                '\n\nWARNING: You wrote a negative finding '
-                                '("nothing found") to extracted_values. '
-                                'Before concluding nothing was found, review '
-                                'the text you retrieved. If any of it '
-                                'directly answers the task question (specific '
-                                'values, facts, or conclusions asked for), '
-                                'write those findings as concise entries. '
-                                'Do not dump entire paragraphs — extract '
-                                'only the relevant data points.'
-                            )
-
-                    tracer.tool_call(
-                        tool='scratch_pad',
-                        inputs=block.input,
-                        output={'result': result_text},
-                        parent=parent_span,
-                    )
-                    tool_results.append(
-                        {
-                            'type': 'tool_result',
-                            'tool_use_id': block.id,
-                            'content': result_text,
-                        }
-                    )
-
-                elif sp_action == 'replace_section' and scratch_pad is not None:
-                    # Block replace on extracted_values during degraded context
-                    if sp_section == 'extracted_values' and state.context_truncated:
-                        result_text = (
-                            'Replace blocked: context has been truncated. '
-                            'Use append_section to add new data without '
-                            'losing existing entries.'
-                        )
-                    else:
-                        scratch_pad.replace_section(sp_section, sp_content, round_num)
-                        state.calls.retrievals_since_last_write = 0
-                        result_text = f'Section "{sp_section}" replaced ({len(sp_content)} chars).'
-                    tracer.tool_call(
-                        tool='scratch_pad',
-                        inputs=block.input,
-                        output={'result': result_text},
-                        parent=parent_span,
-                    )
-                    tool_results.append(
-                        {
-                            'type': 'tool_result',
-                            'tool_use_id': block.id,
-                            'content': result_text,
-                        }
-                    )
-
-                elif sp_action == 'append_section' and scratch_pad is not None:
-                    scratch_pad.append_section(sp_section, sp_content, round_num)
+            # --- Notes tool (free-form prose workspace) ---
+            if block.name == _NOTES_TOOL_NAME:
+                notes_obj = state.notes
+                notes_action = block.input.get('action', 'read')
+                notes_content = block.input.get('content', '')
+                if notes_obj is None:
+                    result_text = 'Notes unavailable (no workspace_dir configured).'
+                elif notes_action == 'write':
+                    notes_obj.write(notes_content)
+                    result_text = f'Notes written ({len(notes_content)} chars).'
                     state.calls.retrievals_since_last_write = 0
-                    progress_tracker.record_write(round_num)
-                    total = len(scratch_pad.read_section(sp_section))
-                    result_text = f'Appended to "{sp_section}" ({total} chars total).'
-
-                    tracer.tool_call(
-                        tool='scratch_pad',
-                        inputs=block.input,
-                        output={'result': result_text},
-                        parent=parent_span,
-                    )
-                    tool_results.append(
-                        {
-                            'type': 'tool_result',
-                            'tool_use_id': block.id,
-                            'content': result_text,
-                        }
-                    )
-
-                elif sp_action == 'read_section':
-                    if scratch_pad is not None:
-                        sp_text = scratch_pad.read_section(sp_section)
-                    else:
-                        sp_text = ''
-                    progress_tracker.record_read()
-                    tracer.tool_call(
-                        tool='scratch_pad',
-                        inputs=block.input,
-                        output={'content': sp_text},
-                        parent=parent_span,
-                    )
-                    tool_results.append(
-                        {
-                            'type': 'tool_result',
-                            'tool_use_id': block.id,
-                            'content': sp_text or f'(section "{sp_section}" is empty)',
-                        }
-                    )
-
-                elif sp_action == 'read_all':
-                    progress_tracker.record_read()
-                    if scratch_pad is not None:
-                        # Compact extracted_values first to avoid bloated
-                        # read_all responses that get immediately evicted.
-                        scratch_pad.compact_extracted_values()
-                        # Use compact summary with a size cap to prevent
-                        # oversized responses that get immediately evicted
-                        # from context, creating a read_all → eviction loop.
-                        sp_text = scratch_pad.to_compact_summary(max_chars=4000)
-                    else:
-                        sp_text = ''
-                    tracer.tool_call(
-                        tool='scratch_pad',
-                        inputs=block.input,
-                        output={'content': sp_text},
-                        parent=parent_span,
-                    )
-                    tool_results.append(
-                        {
-                            'type': 'tool_result',
-                            'tool_use_id': block.id,
-                            'content': sp_text or '(scratch pad is empty)',
-                        }
-                    )
-
-                # Legacy compatibility: support old write/append/read actions
-                elif sp_action == 'write' and scratch_pad is not None:
-                    scratch_pad.write_section(
-                        'current_hypothesis', sp_content, round_num
-                    )
-                    tool_results.append(
-                        {
-                            'type': 'tool_result',
-                            'tool_use_id': block.id,
-                            'content': f'Written ({len(sp_content)} chars).',
-                        }
-                    )
-                elif sp_action == 'append' and scratch_pad is not None:
-                    scratch_pad.append_section(
-                        'current_hypothesis', sp_content, round_num
-                    )
-                    tool_results.append(
-                        {
-                            'type': 'tool_result',
-                            'tool_use_id': block.id,
-                            'content': f'Appended ({len(sp_content)} chars).',
-                        }
-                    )
-                elif sp_action == 'read':
-                    if scratch_pad is not None:
-                        sp_text = scratch_pad.to_compact_summary(max_chars=4000)
-                    elif scratch_pad is not None:
-                        sp_text = scratch_pad.read()
-                    else:
-                        sp_text = ''
-                    tool_results.append(
-                        {
-                            'type': 'tool_result',
-                            'tool_use_id': block.id,
-                            'content': sp_text or '(scratch pad is empty)',
-                        }
-                    )
-
-                else:
-                    tool_results.append(
-                        {
-                            'type': 'tool_result',
-                            'tool_use_id': block.id,
-                            'content': f'Unknown scratch_pad action: {sp_action}',
-                            'is_error': True,
-                        }
-                    )
-
-                tool_calls_summary.append(
-                    {'tool': block.name, 'result': f'{sp_action}: {sp_section}'}
+                elif notes_action == 'append':
+                    notes_obj.append(notes_content)
+                    result_text = f'Notes appended ({len(notes_content)} chars).'
+                    state.calls.retrievals_since_last_write = 0
+                else:  # read
+                    result_text = notes_obj.read() or '(notes are empty)'
+                tracer.tool_call(
+                    tool=_NOTES_TOOL_NAME,
+                    inputs=block.input,
+                    output={'result': result_text[:200]},
+                    parent=parent_span,
                 )
-                continue
-
-            # --- Conversation history search tool (handled locally) ---
-            if block.name == _SEARCH_HISTORY_TOOL_NAME:
-                search_failure_limit = 3
-                total_search_limit = 5
-                state.calls.total_search_calls += 1
-                # Circuit breaker: trip on consecutive failures OR total
-                # search cap.  The total cap prevents the spiral where
-                # successful searches return data that gets evicted on the
-                # next truncation, prompting yet another search.
-                _search_tripped = (
-                    state.calls.consecutive_search_failures >= search_failure_limit
-                    or state.calls.total_search_calls > total_search_limit
-                )
-                if _search_tripped:
-                    _sp_ev = (
-                        scratch_pad.extracted_values_count()
-                        if scratch_pad is not None
-                        else 0
-                    )
-                    _nav_hint = ''
-                    if scratch_pad is not None:
-                        _nav_data = scratch_pad.read_section('navigation_metadata')
-                        if _nav_data:
-                            _nav_hint = (
-                                ' Navigation metadata (task IDs, linked files) '
-                                'is also in scratch pad under '
-                                'navigation_metadata.'
-                            )
-                    search_result = (
-                        f'SEARCH DISABLED: You have used '
-                        f'{state.calls.total_search_calls} of '
-                        f'{total_search_limit} allowed searches. '
-                        f'The data you need is either in your scratch pad '
-                        f'({_sp_ev} extracted values) or must be '
-                        f're-retrieved with a tool call (e.g. '
-                        f'mcp_retrieve_internal, python3).{_nav_hint} '
-                        f'Call scratch_pad(action="read_all") and '
-                        f'produce your output from available data.'
-                    )
-                elif workspace_dir:
-                    search_result = _search_conversation_history(
-                        workspace_dir=workspace_dir,
-                        query=block.input.get('query', ''),
-                        step_number=block.input.get('step_number'),
-                        role=block.input.get('role'),
-                        tool_name=block.input.get('tool_name'),
-                        summarize=block.input.get('summarize', False),
-                        call_budget=call_budget,
-                        tracer=tracer,
-                    )
-                    # Track consecutive failures
-                    if 'No matches found' in search_result:
-                        state.calls.consecutive_search_failures += 1
-                    else:
-                        state.calls.consecutive_search_failures = 0
-                else:
-                    search_result = 'Conversation history storage is not available.'
                 tool_results.append(
                     {
                         'type': 'tool_result',
                         'tool_use_id': block.id,
-                        'content': search_result,
+                        'content': result_text,
                     }
                 )
                 tool_calls_summary.append(
+                    {'tool': block.name, 'result': f'{notes_action} OK'}
+                )
+                continue
+
+            # --- Record-fact tool (structured key-value facts table) ---
+            if block.name == _RECORD_FACT_TOOL_NAME:
+                _rf_field = block.input.get('field', '')
+                _rf_value = block.input.get('value', '')
+                _rf_source = block.input.get('source_id', '')
+                if _rf_field:
+                    state.facts.record(_rf_field, _rf_value, _rf_source, round_num)
+                    result_text = (
+                        f'Fact recorded: {_rf_field} = {_rf_value!r}'
+                        f' (source: {_rf_source})'
+                    )
+                else:
+                    result_text = 'Error: field is required for record_fact.'
+                tracer.tool_call(
+                    tool=_RECORD_FACT_TOOL_NAME,
+                    inputs=block.input,
+                    output={'result': result_text},
+                    parent=parent_span,
+                )
+                tool_results.append(
                     {
-                        'tool': block.name,
-                        'result': search_result[:200],
+                        'type': 'tool_result',
+                        'tool_use_id': block.id,
+                        'content': result_text,
                     }
+                )
+                tool_calls_summary.append(
+                    {'tool': block.name, 'result': f'{_rf_field}={_rf_value[:40]}'}
                 )
                 continue
 
@@ -1626,51 +1274,7 @@ def process_response_blocks(
                 )
                 continue
 
-            # --- Skill lookup tool (handled locally — pins to system prompt) ---
-            if block.name == _LOOKUP_SKILL_TOOL_NAME:
-                from app.services.agent.skills import (
-                    lookup_skill as _lookup_skill,
-                )
-
-                _lq = block.input.get('query', '')
-                _skill_content = _lookup_skill(_lq)
-                tracer.tool_call(
-                    tool=_LOOKUP_SKILL_TOOL_NAME,
-                    inputs=block.input,
-                    output={'content': _skill_content[:500]},
-                    parent=parent_span,
-                )
-                if _skill_content:
-                    _pinned_skills.append(_skill_content)
-                    _pin_msg = (
-                        f'Skill pinned to your instructions ({len(_skill_content)} chars). '
-                        'This guidance is now part of your system prompt and will '
-                        'persist for the rest of this execution — you do not need to '
-                        'call lookup_skill for this topic again.'
-                    )
-                    logger.info(
-                        'Pinned skill to system prompt: query=%r, %d chars',
-                        _lq[:80],
-                        len(_skill_content),
-                    )
-                else:
-                    _pin_msg = 'No matching skill found.'
-                tool_results.append(
-                    {
-                        'type': 'tool_result',
-                        'tool_use_id': block.id,
-                        'content': _pin_msg,
-                    }
-                )
-                tool_calls_summary.append(
-                    {
-                        'tool': block.name,
-                        'result': f'pinned: {_lq[:100]}'
-                        if _skill_content
-                        else f'not found: {_lq[:100]}',
-                    }
-                )
-                continue
+            # (lookup_skill removed — skills pre-loaded by planner)
 
             # --- Human-In-the-Loop tool (handled locally, BLOCKING) ---
             if block.name == _HUMAN_INPUT_TOOL_NAME:
@@ -1840,11 +1444,7 @@ def process_response_blocks(
             if mcp_client.is_mcp_tool(block.name):
                 _mcp_calls += 1
                 if _mcp_calls > max_mcp_calls:
-                    _sp_ev_count_mcp = (
-                        scratch_pad.extracted_values_count()
-                        if scratch_pad is not None
-                        else 0
-                    )
+                    _facts_count_mcp = state.facts.count()
                     tool_results.append(
                         {
                             'type': 'tool_result',
@@ -1855,9 +1455,8 @@ def process_response_blocks(
                                 'You MUST call submit_output NOW with the data '
                                 'you already have'
                                 + (
-                                    f' ({_sp_ev_count_mcp} extracted values in '
-                                    'your scratch pad).'
-                                    if _sp_ev_count_mcp > 0
+                                    f' ({_facts_count_mcp} recorded facts available).'
+                                    if _facts_count_mcp > 0
                                     else '.'
                                 )
                                 + ' Set requires_human_review: true for any gaps.'
@@ -1888,17 +1487,12 @@ def process_response_blocks(
                         block.name,
                         _rcount,
                     )
-                    _sp_ev_count = (
-                        scratch_pad.extracted_values_count()
-                        if scratch_pad is not None
-                        else 0
-                    )
-                    if _sp_ev_count > 0:
+                    _spiral_facts_count = state.facts.count()
+                    if _spiral_facts_count > 0:
                         _spiral_action = (
-                            f'Action required: Call scratch_pad(action="read_all") '
-                            f'— your extracted_values section has {_sp_ev_count} '
-                            f'value(s). Produce your final output NOW using '
-                            f'scratch pad data.'
+                            f'Action required: Your facts table has {_spiral_facts_count} '
+                            f'recorded value(s). Produce your final output NOW using '
+                            f'available facts.'
                         )
                     else:
                         _cached_result = _seen_tool_calls.get(_call_key)
@@ -1947,9 +1541,8 @@ def process_response_blocks(
                         'tool_use_id': block.id,
                         'content': (
                             '[Cached — this exact tool call was already executed. '
-                            'If the data you need is in your scratch_pad '
-                            'extracted_values, use it directly instead of '
-                            're-calling.]\n\n'
+                            'If the data you need is in your facts table or notes, '
+                            'use it directly instead of re-calling.]\n\n'
                             + summarize_large_output(output_str, _cache_excerpt_limit)
                         ),
                     }
@@ -2082,8 +1675,10 @@ def process_response_blocks(
                 # task data, tell the agent to check task comments first ---
                 _rc_inner = mcp_client.strip_mcp_prefix(block.name)
 
-                # Track task-data tool calls
-                if _rc_inner in ('get_task', 'list_task_comments'):
+                # Track task-data tool calls (get_pm_entity with task or
+                # task_comments entity types replaces old get_task /
+                # list_task_comments)
+                if _rc_inner == 'get_pm_entity':
                     state.calls.has_checked_task_data = True
 
                 # Task-data-first nudge fires when:
@@ -2118,11 +1713,12 @@ def process_response_blocks(
                             'retrieval calls with low relevance results '
                             'and you STILL have not checked task-level '
                             'data. Your input context contains a '
-                            'task_id — call mcp_get_task and '
-                            'mcp_list_task_comments NOW. Task comments '
-                            'often contain the direct answer. Do NOT '
-                            'issue more retrieval calls until you have '
-                            'checked task data.'
+                            'task_id — call mcp_get_pm_entity with '
+                            'entity_type="task" and then '
+                            'entity_type="task_comments" NOW. Task '
+                            'comments often contain the direct answer. '
+                            'Do NOT issue more retrieval calls until you '
+                            'have checked task data.'
                         )
                     else:
                         _nudge_content = (
@@ -2130,10 +1726,11 @@ def process_response_blocks(
                             'broad retrieval search, but you have NOT '
                             'yet checked the task-level data. Your '
                             'input context contains a task_id — call '
-                            'mcp_get_task and mcp_list_task_comments '
-                            'FIRST. Task comments often contain the '
-                            'direct answer or critical references. Only '
-                            'use retrieval after checking task data.\n\n'
+                            'mcp_get_pm_entity with entity_type="task" '
+                            'and entity_type="task_comments" FIRST. '
+                            'Task comments often contain the direct '
+                            'answer or critical references. Only use '
+                            'retrieval after checking task data.\n\n'
                             'Your retrieval call will still proceed, '
                             'but check task data as your next action.'
                         )
@@ -2236,10 +1833,9 @@ def process_response_blocks(
                             )
                             _rc_msg = (
                                 '[Cached — a retrieval with this query was '
-                                'already executed. Your scratch_pad '
-                                'extracted_values is authoritative — if it '
-                                'already contains the values you need, use '
-                                'them directly.]\n\n'
+                                'already executed. If you already recorded the '
+                                'values you need via record_fact or notes, '
+                                'use them directly.]\n\n'
                                 'Chunk preview:\n' + _rc_preview
                             )
                         else:
@@ -2340,7 +1936,7 @@ def process_response_blocks(
             _sp_cost_tier = get_tool_cost_tier(block.name)
             _sp_guard_msg = _check_scratch_pad_sufficiency_guard(
                 block.name,
-                scratch_pad,
+                state.facts,
                 plan,
                 _sp_cost_tier,
             )
@@ -2359,7 +1955,6 @@ def process_response_blocks(
                     ),
                     'parent_budget': plan.budget,
                     'remaining_rounds': max_tool_rounds - round_num,
-                    'scratch_pad': scratch_pad,
                     'eval_criteria': plan.eval_criteria,
                     'pending_uploads': _pending_uploads,
                     'workspace_dir': workspace_dir,
@@ -2403,14 +1998,12 @@ def process_response_blocks(
                     # Auto-extract Docling JSON content
                     _docling_augmented = _auto_extract_docling_download(
                         output,
-                        scratch_pad=scratch_pad,
                         round_num=round_num,
                         workspace_dir=workspace_dir,
                         call_budget=call_budget,
                         tracer=tracer,
                         parent_span=parent_span,
                         task_description=task.task_description,
-                        materialization_cache=_materialization_cache,
                     )
                     if _docling_augmented is not None:
                         state.cache.docling_extract_cache[_call_key] = (
@@ -2477,25 +2070,13 @@ def process_response_blocks(
                 if _docling_augmented is not None:
                     result_content = _docling_augmented
                     _mat_summary = _DOCLING_AUTO_EXTRACTED_SENTINEL
-                elif (
-                    workspace_dir
-                    and len(output_str) > _MATERIALIZATION_THRESHOLD
-                    and block.name
-                    not in (
-                        _SCRATCH_PAD_TOOL_NAME,
-                        _SEARCH_HISTORY_TOOL_NAME,
-                    )
-                ):
+                elif workspace_dir and len(output_str) > _MATERIALIZATION_THRESHOLD:
                     result_content, _mat_summary = materialize_tool_result(
                         content=output_str,
                         tool_name=block.name,
                         round_num=round_num,
                         workspace_dir=workspace_dir,
-                        call_budget=call_budget,
-                        tracer=tracer,
-                        parent_span=parent_span,
-                        task_description=task.task_description,
-                        materialization_cache=_materialization_cache,
+                        _task_description=task.task_description,
                     )
                 else:
                     result_content = summarize_large_output(
@@ -2506,40 +2087,9 @@ def process_response_blocks(
                             f'[TRUNCATED: tool response was {len(output_str):,} chars, '
                             f'showing first {tool_result_limit:,}]\n' + result_content
                         )
+                    _mat_summary = ''
 
-                # Auto-populate navigation_metadata from materialized summaries.
-                # Navigation tools → navigation_metadata (small, structural).
-                # Retrieval / Docling data is NOT auto-written — the agent
-                # is nudged inline to persist key values itself (lean entries).
-                _single_inner = (
-                    mcp_client.strip_mcp_prefix(block.name)
-                    if mcp_client.is_mcp_tool(block.name)
-                    else block.name
-                )
-                _single_is_nav = _single_inner in _NAVIGATION_TOOL_NAMES
-                if (
-                    _mat_summary
-                    and _mat_summary != _DOCLING_AUTO_EXTRACTED_SENTINEL
-                    and scratch_pad is not None
-                    and not _is_negative_summary(_mat_summary)
-                    and _single_is_nav
-                    and block.name
-                    not in (
-                        _SCRATCH_PAD_TOOL_NAME,
-                        _SEARCH_HISTORY_TOOL_NAME,
-                    )
-                ):
-                    scratch_pad.append_section(
-                        'navigation_metadata',
-                        _mat_summary,
-                        round_num,
-                    )
-                    logger.info(
-                        'Auto-populated scratch pad navigation_metadata '
-                        'from materialized %s summary (%d chars)',
-                        block.name,
-                        len(_mat_summary),
-                    )
+                # (auto-capture to scratch_pad removed — agent writes to notes/record_fact)
 
                 # Document relationship advisory: extract references to
                 # other documents and suggest retrieval if relevant.
@@ -2727,7 +2277,6 @@ def process_mcp_batch(
     tracer = ctx.tracer
     mcp_tools = ctx.mcp_tools
     download_manifest = ctx.download_manifest
-    scratch_pad = ctx.scratch_pad
     workspace_dir = ctx.workspace_dir
     parent_span = ctx.parent_span
     tool_result_limit = ctx.tool_result_limit
@@ -2876,9 +2425,9 @@ def process_mcp_batch(
                 continue
 
             _skip_hint = ''
-            if scratch_pad and scratch_pad.extracted_values_count() > 0:
+            if state.facts.count() > 0:
                 _skip_hint = (
-                    ' Check your scratch_pad extracted_values '
+                    f' You have {state.facts.count()} recorded fact(s) '
                     '— you may already have the data you need.'
                 )
             tool_results.append(
@@ -2945,7 +2494,7 @@ def process_mcp_batch(
 
         # Track task-data tool completion
         _inner_name = mcp_client.strip_mcp_prefix(blk.name)
-        if _inner_name in ('get_task', 'list_task_comments'):
+        if _inner_name == 'get_pm_entity':
             state.calls.has_checked_task_data = True
 
         # Index retrieval chunks + register in citation registry
@@ -2985,31 +2534,6 @@ def process_mcp_batch(
             else:
                 state.calls.consecutive_low_relevance = 0
 
-            # Auto-populate search_log with retrieval provenance so the
-            # agent has a persistent record of what queries were run, what
-            # they returned, and where the gaps are.  This survives context
-            # truncation and prevents duplicate or missed searches.
-            if scratch_pad is not None:
-                _sl_query = blk.input.get('query', '(no query)')
-                _sl_num_chunks = len(_chunk_scores) if _chunk_scores else 0
-                _sl_avg_score = (
-                    f'{sum(_chunk_scores) / len(_chunk_scores):.2f}'
-                    if _chunk_scores
-                    else 'n/a'
-                )
-                _sl_doc_types = _extract_doc_categories(raw_output)
-                _sl_types_str = (
-                    ', '.join(_sl_doc_types[:5]) if _sl_doc_types else 'unknown'
-                )
-                _sl_entry = (
-                    f'Round {round_num + 1}: {_inner_name}("{_sl_query}") '
-                    f'-> {_new_chunk_count} new chunks '
-                    f'(of {_sl_num_chunks} total), '
-                    f'avg_score={_sl_avg_score}, '
-                    f'types=[{_sl_types_str}]'
-                )
-                scratch_pad.append_section('search_log', _sl_entry, round_num)
-
             # Post-retrieval reflection: nudge the agent to evaluate what
             # it just retrieved against its declared information needs.
             if state.information_needs.list_all():
@@ -3022,7 +2546,7 @@ def process_mcp_batch(
                     'information_needs(action="resolve", need_id=..., resolution=...)\n'
                     '2. Does it raise NEW needs? → '
                     'information_needs(action="add", description=...)\n'
-                    '3. Write any key values to scratch_pad immediately.\n'
+                    '3. Write key values to notes and call record_fact for structured data.\n'
                     '--- END REFLECTION ---'
                 )
                 output = (
@@ -3043,9 +2567,7 @@ def process_mcp_batch(
             parent=parent_span,
         )
 
-        # Auto-extract high-value text content from task-level tools
-        if not is_empty_tool_output(output):
-            _auto_extract_comment_text(blk.name, output, scratch_pad, round_num)
+        # (auto-extract removed — agent writes key values to notes/record_fact)
 
         # Don't cache empty MCP results — allows retry/polling
         if not is_empty_tool_output(output):
@@ -3109,11 +2631,7 @@ def process_mcp_batch(
                 tool_name=blk.name,
                 round_num=round_num,
                 workspace_dir=workspace_dir,
-                call_budget=call_budget,
-                tracer=tracer,
-                parent_span=parent_span,
-                task_description=task.task_description,
-                materialization_cache=_materialization_cache,
+                _task_description=task.task_description,
             )
         else:
             result_content = summarize_large_output(output_str, tool_result_limit)
@@ -3122,27 +2640,9 @@ def process_mcp_batch(
                     f'[TRUNCATED: tool response was {len(output_str):,} chars, '
                     f'showing first {tool_result_limit:,}]\n' + result_content
                 )
+            _mat_summary = ''
 
-        # Auto-populate scratch pad sections from materialized summaries.
-        _batch_inner_for_capture = mcp_client.strip_mcp_prefix(blk.name)
-        _is_nav_tool = _batch_inner_for_capture in _NAVIGATION_TOOL_NAMES
-        if (
-            _mat_summary
-            and scratch_pad is not None
-            and not _is_negative_summary(_mat_summary)
-            and _is_nav_tool
-        ):
-            scratch_pad.append_section(
-                'navigation_metadata',
-                _mat_summary,
-                round_num,
-            )
-            logger.info(
-                'Auto-populated scratch pad navigation_metadata '
-                'from materialized %s summary (%d chars)',
-                blk.name,
-                len(_mat_summary),
-            )
+        # (auto-capture to scratch_pad removed — agent writes to notes/record_fact)
 
         # Task-data-first nudge: append to retrieval results when the
         # agent hasn't checked task data yet.  Escalates in severity
@@ -3158,17 +2658,17 @@ def process_mcp_batch(
                     f'\n\nCRITICAL: You have made {_total_r} retrieval '
                     'calls without checking task data. Retrieval is '
                     'clearly not finding what you need. Call '
-                    'mcp_list_task_comments NOW — task comments often '
-                    'contain the direct answer. Do NOT issue any more '
-                    'retrieval calls.'
+                    'mcp_get_pm_entity with entity_type="task_comments" '
+                    'NOW — task comments often contain the direct '
+                    'answer. Do NOT issue any more retrieval calls.'
                 )
             else:
                 result_content += (
                     '\n\nIMPORTANT: You have NOT yet checked the '
-                    'task-level data (mcp_get_task, '
-                    'mcp_list_task_comments). Task comments often '
-                    'contain the answer directly. Call these BEFORE '
-                    'doing more retrieval searches.'
+                    'task-level data. Call mcp_get_pm_entity with '
+                    'entity_type="task" and entity_type="task_comments". '
+                    'Task comments often contain the answer directly. '
+                    'Call these BEFORE doing more retrieval searches.'
                 )
 
         # Prepend retrieval query quality warning if present

@@ -11,8 +11,6 @@ import logging
 import re
 from typing import Any
 
-from .constants import _COMPRESS_THRESHOLD
-
 logger = logging.getLogger(__name__)
 
 
@@ -274,22 +272,24 @@ def _build_eviction_stubs(dropped_rounds: list[list[dict]]) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Old tool-result compression
+# Tool-result eviction (replaces compression)
 # ---------------------------------------------------------------------------
 
+_EVICTION_SIZE_THRESHOLD = 3000  # chars; results larger than this get evicted
 
-def _compress_old_tool_results(
+
+def _evict_old_tool_results(
     messages: list[dict],
     round_num: int,
     keep_recent: int = 5,
 ) -> None:
-    """In-place compression of tool results from rounds older than *keep_recent*.
+    """In-place eviction of large tool results from rounds older than *keep_recent*.
 
-    Large ``tool_result`` content blocks (>3000 chars) from old rounds are
-    replaced with a prefix and a pointer to
-    ``search_conversation_history``.  Compression is progressive: oldest
-    messages get a shorter prefix (200 chars) while newer-but-old messages
-    keep more detail (up to 400 chars).
+    Unlike the old compression approach (which kept a prefix), this evicts the
+    content entirely and replaces it with a one-line stub.  The stub tells the
+    model what the call was and that it can re-call if truly needed.
+
+    Rounds within the last *keep_recent* rounds are kept verbatim.
     """
     if round_num < keep_recent:
         return
@@ -309,9 +309,6 @@ def _compress_old_tool_results(
         msg = messages[i]
         if msg.get('role') != 'user' or not isinstance(msg.get('content'), list):
             continue
-        # Progressive prefix: oldest messages get more aggressive truncation
-        age_factor = i / max(cutoff_idx, 1)  # 0.0 = oldest, ~1.0 = newest
-        prefix_len = max(200, int(400 * age_factor))
         new_content: list[Any] = []
         changed = False
         for blk in msg['content']:
@@ -319,23 +316,21 @@ def _compress_old_tool_results(
                 isinstance(blk, dict)
                 and blk.get('type') == 'tool_result'
                 and isinstance(blk.get('content'), str)
-                and len(blk['content']) > _COMPRESS_THRESHOLD
+                and len(blk['content']) > _EVICTION_SIZE_THRESHOLD
             ):
-                new_content.append(
-                    {
-                        **blk,
-                        'content': (
-                            blk['content'][:prefix_len]
-                            + '\n... [compressed — use search_conversation_history'
-                            ' to retrieve full content]'
-                        ),
-                    }
-                )
+                # Build a one-line stub so the model knows what was evicted
+                # without cluttering context with old data.
+                stub = '[evicted] Re-call if needed.'
+                new_content.append({**blk, 'content': stub})
                 changed = True
             else:
                 new_content.append(blk)
         if changed:
             messages[i] = {**msg, 'content': new_content}
+
+
+# Keep old name as an alias so existing call sites don't break
+_compress_old_tool_results = _evict_old_tool_results
 
 
 # ---------------------------------------------------------------------------

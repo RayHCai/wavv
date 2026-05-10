@@ -3,7 +3,6 @@ from __future__ import annotations
 import re
 
 from app.core.constants import ModelName, ToolName, TruncationLimit
-from app.services.agent.llm_utils import system_with_cache
 
 # ---------------------------------------------------------------------------
 # Structural constants (not driven by complexity)
@@ -17,27 +16,18 @@ _SEARCH_CONTEXT_CHARS = 500
 _COMPRESS_THRESHOLD = TruncationLimit.COMPRESS_THRESHOLD
 
 # Nudge heuristics (hardcoded — not per-skill configurable)
-_NUDGE_IDLE_ROUNDS = 5
 _NUDGE_COOLDOWN = 3
 _LOW_BUDGET_ROUNDS_THRESHOLD = 5  # remaining rounds to trigger low-budget nudge
 _READ_STAGNATION_MIN_UNPRODUCTIVE = (
     3  # consecutive unproductive rounds for read stagnation
 )
-_STALE_NEEDS_BUDGET_FRACTION = 0.6
-_MIN_RESOLVED_FOR_SINGLE_SOURCE_WARN = 2
 
 # Final-round synthesis guard: when the agent has used this fraction of its
 # total rounds without producing output (via submit_output), inject a hard
 # nudge demanding immediate synthesis.  Fires once per execution.
-_SYNTHESIS_GUARD_THRESHOLD = 0.65
-_URGENT_CHECKPOINT_THRESHOLD = 0.7
-
-# Fuzzy stagnation: detect near-identical tool sets that alternate
-_FUZZY_STAGNATION_WINDOW = 6
-_FUZZY_STAGNATION_OVERLAP = 0.8  # 80% tool-name overlap = stagnating
+_SYNTHESIS_GUARD_THRESHOLD = 0.75
 
 # Loop structural constants — never scale with task complexity.
-_CHECKPOINT_INTERVAL = 5
 _ERROR_CIRCUIT_BREAKER_THRESHOLD = 5
 # Transient errors (timeouts, rate limits) are not counted toward the
 # persistent-error circuit breaker, but if the *same* tool keeps hitting
@@ -45,12 +35,7 @@ _ERROR_CIRCUIT_BREAKER_THRESHOLD = 5
 # breaker after this many cumulative transient errors per tool.
 _TRANSIENT_CIRCUIT_BREAKER_THRESHOLD = 6
 
-# Early-answer checkpoint — fires once in the first half of execution
-# when extracted_values increase, to detect answer-complete states early.
-_EARLY_ANSWER_MAX_PROGRESS = 0.50
-
 # Dynamic budget cap margins (extra rounds allowed after cap triggers)
-_EARLY_ANSWER_CAP_MARGIN = 5  # after Haiku confirms answer complete
 _INTERVAL_CAP_MARGIN = 5  # after interval-based reclassification
 _RECLASS_CHECK_INTERVAL = 5  # check reclassification every N rounds
 
@@ -161,13 +146,8 @@ _TOOL_DISPLAY_NAMES: dict[str, str] = {
     'mcp_get_document_ocr_download_url': 'Get Document OCR Download URL',
     'mcp_agent_upload_document': 'Agent Upload Document',
     'mcp_agent_confirm_upload': 'Agent Confirm Upload',
-    'mcp_get_projects': 'List Projects',
-    'mcp_get_project': 'Get Project',
-    'mcp_get_tasks': 'List Tasks',
-    'mcp_get_task': 'Get Task',
-    'mcp_list_sections': 'List Sections',
-    'mcp_list_task_comments': 'List Task Comments',
-    'mcp_list_project_members': 'List Project Members',
+    'mcp_search_project_management': 'Search PM',
+    'mcp_get_pm_entity': 'Get PM Entity',
     'mcp_retrieve_internal': 'Search Documents',
     'mcp_retrieve_external': 'Search Tax Library',
 }
@@ -212,8 +192,8 @@ _COST_AWARENESS_PROMPT = (
     '## CRITICAL: Resource Enumeration First\n\n'
     'When your input context references a task_id, project_id, or section_id, '
     'enumerate available resources BEFORE doing retrieval searches:\n'
-    '1. Call mcp_get_task to see the task details, linked files, and OTP code\n'
-    '2. Call mcp_list_task_comments to read comments — they often contain the '
+    '1. Call mcp_get_pm_entity(entity_type="task", entity_id=<task_id>) to see task details, linked files, and OTP code\n'
+    '2. Call mcp_get_pm_entity(entity_type="task_comments", entity_id=<task_id>) to read comments — they often contain the '
     'answer or critical context (rules, references, prior analysis)\n'
     '3. Open any linked files (download + read) since they are directly relevant\n'
     '4. Then call mcp_retrieve_internal to search for supporting documents '
@@ -225,25 +205,19 @@ _COST_AWARENESS_PROMPT = (
     'a complete answer. Retrieval searches find the workpapers and schedules '
     'that contain the numbers, breakdowns, and details you need.\n\n'
     '## Memory Strategy\n\n'
-    'You have three memory tiers — use each for its purpose:\n'
-    '1. **scratch_pad** — Lean index of key values AND reasoning decisions. '
-    'Record WHY a value matters, not just WHAT it is. '
-    'Example: "Total deductions: $290,929,708 [1] — need to verify against '
-    'Schedule K"\n'
-    '   The scratch pad is for:\n'
-    '   - Key values with context (amounts, names, dates, IDs)\n'
-    '   - Reasoning decisions you will need later (assumptions, interpretive '
-    'choices)\n'
-    '   - Cross-document connections (relationships between data in separate '
-    'tool outputs)\n'
-    '   NOT for: full text, document excerpts, or data already in tool outputs.\n'
-    '2. **search_conversation_history** — Full-content recall. Use this to '
-    'look up complete tool outputs, document text, or retrieval chunks from '
-    'earlier rounds. This is your primary way to revisit detailed content.\n'
-    '3. **Tool outputs / downloaded files** — The raw data itself. Re-read '
-    'workspace files or re-inspect tools when you need exact content.\n\n'
-    'The scratch pad is a quick-reference index, not a content store. '
-    'Keep it under 20 lines of extracted_values.\n\n'
+    'Three tiers — use each for its purpose:\n'
+    '1. **notes** — Your free-form prose workspace. Write what you are '
+    'finding, your reasoning, what you still need to do. '
+    'The first 2k chars are always visible in your context. Append freely.\n'
+    '2. **record_fact** — Structured facts table for numbers, amounts, '
+    'dates, names, IDs — anything you need for the final answer. '
+    'Facts survive all context truncation and render as a clean table. '
+    'Use notes for reasoning; record_fact for values.\n'
+    '3. **Materialized files** — Large tool outputs are written to disk '
+    'automatically. The stub in your context shows the filename. '
+    'Use python3 to read the file when you need specific values.\n\n'
+    'Do NOT rely on tool results staying in context — they get evicted. '
+    'Write reasoning to notes and key values to record_fact.\n\n'
     '## Information Needs Tracking\n\n'
     'Use the `information_needs` tool to track what data you still need to '
     'find. When a retrieved document references amounts, entities, or issues '
@@ -334,14 +308,14 @@ _TOTAL_RETRIEVAL_PIVOT_THRESHOLD = 5
 _PINNED_SKILLS_MAX_CHARS = 30_000
 
 # ---------------------------------------------------------------------------
-# Plan step injection (lightweight self-alignment, no extra LLM call)
-# ---------------------------------------------------------------------------
-
-_PLAN_ALIGNMENT_INTERVAL = 3  # inject every N rounds
-
-# ---------------------------------------------------------------------------
 # Sufficiency gate — prevent premature output
 # ---------------------------------------------------------------------------
+
+# Fraction of budget consumed before stale information-needs nudge fires
+_STALE_NEEDS_BUDGET_FRACTION = 0.60
+
+# Minimum resolved needs before single-source diversity warning fires
+_MIN_RESOLVED_FOR_SINGLE_SOURCE_WARN = 2
 
 _PLACEHOLDER_PATTERNS = re.compile(
     r'\b(TBD|TODO|PLACEHOLDER|N/?A|unknown|not\s+found|pending)\b|'
@@ -349,48 +323,7 @@ _PLACEHOLDER_PATTERNS = re.compile(
     re.IGNORECASE,
 )
 
-# ---------------------------------------------------------------------------
-# Lightweight plan amendment
-# ---------------------------------------------------------------------------
-
-_AMENDMENT_MODEL = ModelName.HAIKU
-
-_ALIGNMENT_SYSTEM = system_with_cache(
-    "You check whether an agent's working state (hypothesis + open questions) "
-    'still aligns with the current plan phase. Determine if the agent has '
-    'discovered information that makes the plan phase irrelevant or misdirected.'
-)
-
-_AMENDMENT_SYSTEM = system_with_cache(
-    'You revise execution plan phases based on new information discovered '
-    'by the agent. Produce a revised plan phase that reflects what the agent '
-    'has learned. Keep the same structure but adjust strategy based on findings. '
-    'Be concise (max 300 words). Output ONLY the revised plan text.'
-)
-
-_ALIGNMENT_CHECK_TOOL: dict = {
-    'name': 'check_alignment',
-    'description': 'Check if scratch pad state aligns with plan phase intent.',
-    'input_schema': {
-        'type': 'object',
-        'required': ['aligned', 'reason'],
-        'properties': {
-            'aligned': {
-                'type': 'boolean',
-                'description': (
-                    'True if the scratch pad state is consistent with '
-                    'the plan phase intent.'
-                ),
-            },
-            'reason': {
-                'type': 'string',
-                'description': (
-                    'Brief explanation of why alignment holds or diverges.'
-                ),
-            },
-        },
-    },
-}
+# (plan amendment system removed — no mid-execution Haiku amendment loop)
 
 # ---------------------------------------------------------------------------
 # Streaming LLM call helper
@@ -513,31 +446,19 @@ _EVIDENCE_TOOL_SCHEMA: dict = {
     },
 }
 
-# Scratch pad tool — lets the LLM maintain a free-form markdown workspace
+# Notes tool — free-form markdown workspace (replaces StructuredScratchPad)
 
-_SCRATCH_PAD_TOOL_NAME = 'scratch_pad'
+_NOTES_TOOL_NAME = 'notes'
 
-_SCRATCH_PAD_TOOL_SCHEMA: dict = {
-    'name': _SCRATCH_PAD_TOOL_NAME,
+_NOTES_TOOL_SCHEMA: dict = {
+    'name': _NOTES_TOOL_NAME,
     'description': (
-        'A lean index for key data points — NOT a full-content store. '
-        'Sections: "extracted_values" (numbers, names, dates, IDs, formulas, '
-        'references to tool outputs — values only, no prose), '
-        '"open_questions" (unresolved questions), "current_hypothesis" '
-        '(working theory about the answer), '
-        '"search_log" (auto-populated — records every retrieval query, '
-        'result count, relevance scores, and document categories; '
-        'check this before running new searches to avoid duplicates). '
-        'You can also create custom sections.\n'
-        'WHAT TO WRITE: Only concrete values you will need later for '
-        'calculations, cross-references, or the final answer. Examples: '
-        '"Total revenue: $1,234,567", "Client: Acme Corp", '
-        '"See round 3 retrieve_internal for breakdown".\n'
-        'WHAT NOT TO WRITE: Full paragraphs of extracted text, entire '
-        'document contents, verbose summaries. Use search_conversation_history '
-        'to recall full tool outputs from earlier rounds.\n'
-        'Write key values the same round you discover them. '
-        'Persists across re-plan attempts.'
+        '[Cost: free] Your persistent free-form workspace. Write prose about '
+        'what you are finding, your reasoning, and what you still need. '
+        'The first 2k chars are rendered into your context every round — '
+        'you do not need to read it explicitly. '
+        'Write freely: no sections, no structure required. '
+        'Use append to add to your notes without losing existing content.'
     ),
     'input_schema': {
         'type': 'object',
@@ -545,38 +466,55 @@ _SCRATCH_PAD_TOOL_SCHEMA: dict = {
         'properties': {
             'action': {
                 'type': 'string',
-                'enum': [
-                    'write_section',
-                    'append_section',
-                    'replace_section',
-                    'read_section',
-                    'read_all',
-                ],
+                'enum': ['write', 'append', 'read'],
                 'description': (
-                    "write_section: set a section's content (OVERWRITES). "
-                    'append_section: ADD text to the end of a section '
-                    '(always preserves existing content). '
-                    'replace_section: force-OVERWRITE any section (destructive). '
-                    'read_section: return content of a specific section. '
-                    'read_all: return all sections.'
-                ),
-            },
-            'section': {
-                'type': 'string',
-                'description': (
-                    'Section name. Predefined: "extracted_values", '
-                    '"open_questions", "current_hypothesis". '
-                    'You can create custom sections by using any name.'
+                    'write: overwrite all notes with new content. '
+                    'append: add content to the end (preserves existing). '
+                    'read: return the full notes content.'
                 ),
             },
             'content': {
                 'type': 'string',
+                'description': 'Content to write or append. Omit for read action.',
+            },
+        },
+    },
+}
+
+
+# Record-fact tool — structured key-value facts table
+
+_RECORD_FACT_TOOL_NAME = 'record_fact'
+
+_RECORD_FACT_TOOL_SCHEMA: dict = {
+    'name': _RECORD_FACT_TOOL_NAME,
+    'description': (
+        '[Cost: free] Record a structured fact into the persistent facts table. '
+        'Use this for numbers, amounts, dates, names, IDs — anything you need '
+        'for your final answer. Facts survive context truncation and render as '
+        'a clean table visible every round. '
+        'Use notes for reasoning; record_fact for values.'
+    ),
+    'input_schema': {
+        'type': 'object',
+        'required': ['field', 'value', 'source_id'],
+        'properties': {
+            'field': {
+                'type': 'string',
                 'description': (
-                    'Content to write or append. Store ONLY key data points: '
-                    'dollar amounts, names, dates, IDs, form numbers, '
-                    'formulas, short references to tool outputs. '
-                    'One line per value. No full paragraphs or document text. '
-                    'Required for write_section and append_section actions.'
+                    'Field name (e.g. "total_deductions", "entity.ein", '
+                    '"form_1120.line_28"). Use dot notation for nested fields.'
+                ),
+            },
+            'value': {
+                'type': 'string',
+                'description': 'The fact value as a string.',
+            },
+            'source_id': {
+                'type': 'string',
+                'description': (
+                    'Attribution: doc_id, chunk_id, file path, cell ref '
+                    '(e.g. "Sheet1!D15"), or tool name.'
                 ),
             },
         },
@@ -610,59 +548,7 @@ _INSPECT_RETRIEVALS_TOOL_SCHEMA: dict = {
 }
 
 
-# Search conversation history tool — lets the LLM search prior messages
-
-_SEARCH_HISTORY_TOOL_NAME = 'search_conversation_history'
-
-_SEARCH_HISTORY_TOOL_SCHEMA: dict = {
-    'name': _SEARCH_HISTORY_TOOL_NAME,
-    'description': (
-        '[Cost: free — no budget consumed] '
-        'Search the full conversation history (all tool calls and results) '
-        'using keyword matching. Returns matching messages with context. '
-        'This is your PRIMARY way to recall detailed content from earlier '
-        'rounds — full document text, retrieval chunks, tool outputs. '
-        'Use this instead of re-executing tools or dumping content into '
-        'the scratch pad. The scratch pad should hold only lean values; '
-        'use this tool to look up the full context behind those values.'
-    ),
-    'input_schema': {
-        'type': 'object',
-        'required': ['query'],
-        'properties': {
-            'query': {
-                'type': 'string',
-                'description': (
-                    'Keyword or phrase to search for across conversation messages. '
-                    'Case-insensitive.'
-                ),
-            },
-            'step_number': {
-                'type': 'integer',
-                'description': 'Optional: restrict search to a specific step number.',
-            },
-            'role': {
-                'type': 'string',
-                'enum': ['user', 'assistant'],
-                'description': 'Optional: restrict search to messages from this role.',
-            },
-            'tool_name': {
-                'type': 'string',
-                'description': (
-                    'Optional: restrict search to tool_use or tool_result blocks '
-                    'involving this tool name.'
-                ),
-            },
-            'summarize': {
-                'type': 'boolean',
-                'description': (
-                    'If true, use a fast LLM to summarize the search results '
-                    'instead of returning raw matches. Default: false.'
-                ),
-            },
-        },
-    },
-}
+# (search_conversation_history removed — use bash grep on JSONL files instead)
 
 _HUMAN_INPUT_TOOL_NAME = 'request_human_input'
 
@@ -843,32 +729,4 @@ _INFORMATION_NEEDS_TOOL_SCHEMA: dict = {
     },
 }
 
-_LOOKUP_SKILL_TOOL_NAME = 'lookup_skill'
-
-_LOOKUP_SKILL_TOOL_SCHEMA: dict = {
-    'name': _LOOKUP_SKILL_TOOL_NAME,
-    'description': (
-        'Discover and PIN skill guidance into your system instructions for the '
-        'rest of this execution. Use this when you realize mid-task you need '
-        'specific methodology — e.g. tracing numbers in Excel, searching '
-        'internal documents, drafting response letters. The returned content '
-        'becomes part of your persistent instructions (not just a one-time '
-        'tool result), so you can reference it in future rounds without '
-        'calling this tool again.'
-    ),
-    'input_schema': {
-        'type': 'object',
-        'required': ['query'],
-        'properties': {
-            'query': {
-                'type': 'string',
-                'description': (
-                    'Describe what you need guidance on. Examples: '
-                    '"tracing a dollar amount through Excel formulas", '
-                    '"searching internal document store for tax returns", '
-                    '"drafting a formal response letter to a tax notice"'
-                ),
-            },
-        },
-    },
-}
+# (lookup_skill removed — skills are pre-loaded by the planner via skill_load_order)

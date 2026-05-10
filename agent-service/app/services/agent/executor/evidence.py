@@ -430,7 +430,7 @@ def _register_linked_documents(
 ) -> Any:
     """Detect ``linkedFiles`` in MCP tool output and register as citations.
 
-    When an MCP tool (e.g. ``get_task``) returns a response containing a
+    When an MCP tool (e.g. ``get_pm_entity``) returns a response containing a
     ``linkedFiles`` array, each document is registered in the citation
     registry and a header is prepended to the result so the LLM sees the
     ``[N]`` markers alongside the document references.
