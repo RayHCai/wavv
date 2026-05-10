@@ -2,8 +2,8 @@
 # Networking Module
 # Manages security groups for ECS services
 # =============================================================================
-# Note: VPC and subnets are created outside Terraform (AWS console or separate config).
-# This module references them via data sources and creates the overlay resources.
+# This module references the VPC (created by the vpc module) and creates
+# security groups for ECS services.
 
 data "aws_vpc" "main" {
   id = var.vpc_id

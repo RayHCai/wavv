@@ -111,7 +111,8 @@ module "ecs_cluster" {
 module "queues" {
   source = "../../modules/queues"
 
-  environment = var.environment
+  environment         = var.environment
+  alarm_sns_topic_arn = var.alarm_sns_topic_arn
 }
 
 # =============================================================================
@@ -225,4 +226,6 @@ module "monitoring" {
       service_name = module.orchestrator.ecs_service_name
     }
   }
+
+  alarm_sns_topic_arn = var.alarm_sns_topic_arn
 }

@@ -135,3 +135,13 @@ variable "log_retention_days" {
   description = "CloudWatch log retention in days"
   type        = number
 }
+
+# =============================================================================
+# Alarm Notifications
+# =============================================================================
+
+variable "alarm_sns_topic_arn" {
+  description = "SNS topic ARN for CloudWatch alarm notifications (leave empty to disable)"
+  type        = string
+  default     = ""
+}

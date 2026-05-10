@@ -17,3 +17,9 @@ variable "memory_alarm_threshold" {
   type        = number
   default     = 90
 }
+
+variable "alarm_sns_topic_arn" {
+  description = "SNS topic ARN for alarm notifications (leave empty to disable)"
+  type        = string
+  default     = ""
+}

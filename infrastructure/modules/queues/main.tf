@@ -144,6 +144,9 @@ resource "aws_cloudwatch_metric_alarm" "dlq_not_empty" {
   alarm_description   = "Messages in DLQ ${each.value} — failed processing detected"
   treat_missing_data  = "notBreaching"
 
+  alarm_actions = var.alarm_sns_topic_arn != "" ? [var.alarm_sns_topic_arn] : []
+  ok_actions    = var.alarm_sns_topic_arn != "" ? [var.alarm_sns_topic_arn] : []
+
   dimensions = {
     QueueName = each.value
   }
@@ -176,88 +179,4 @@ resource "aws_ssm_parameter" "fifo_url" {
   value = aws_sqs_queue.fifo[each.key].url
 
   tags = { Name = "${each.value.ssm_key}-queue-url" }
-}
-
-# =============================================================================
-# State Migrations — moved blocks to avoid destroy+recreate
-# =============================================================================
-
-moved {
-  from = aws_sqs_queue.sharepoint_sync_dlq
-  to   = aws_sqs_queue.fifo_dlq["sharepoint_sync"]
-}
-
-moved {
-  from = aws_sqs_queue.reembed_dlq
-  to   = aws_sqs_queue.fifo_dlq["reembed"]
-}
-
-moved {
-  from = aws_sqs_queue.reprocess_dlq
-  to   = aws_sqs_queue.fifo_dlq["reprocess"]
-}
-
-moved {
-  from = aws_sqs_queue.deletion_dlq
-  to   = aws_sqs_queue.fifo_dlq["deletion"]
-}
-
-moved {
-  from = aws_sqs_queue.sharepoint_sync
-  to   = aws_sqs_queue.fifo["sharepoint_sync"]
-}
-
-moved {
-  from = aws_sqs_queue.reembed
-  to   = aws_sqs_queue.fifo["reembed"]
-}
-
-moved {
-  from = aws_sqs_queue.reprocess
-  to   = aws_sqs_queue.fifo["reprocess"]
-}
-
-moved {
-  from = aws_sqs_queue.deletion
-  to   = aws_sqs_queue.fifo["deletion"]
-}
-
-moved {
-  from = aws_sqs_queue_redrive_allow_policy.sharepoint_sync_dlq
-  to   = aws_sqs_queue_redrive_allow_policy.fifo_dlq["sharepoint_sync"]
-}
-
-moved {
-  from = aws_sqs_queue_redrive_allow_policy.reembed_dlq
-  to   = aws_sqs_queue_redrive_allow_policy.fifo_dlq["reembed"]
-}
-
-moved {
-  from = aws_sqs_queue_redrive_allow_policy.reprocess_dlq
-  to   = aws_sqs_queue_redrive_allow_policy.fifo_dlq["reprocess"]
-}
-
-moved {
-  from = aws_sqs_queue_redrive_allow_policy.deletion_dlq
-  to   = aws_sqs_queue_redrive_allow_policy.fifo_dlq["deletion"]
-}
-
-moved {
-  from = aws_ssm_parameter.sharepoint_sync_url
-  to   = aws_ssm_parameter.fifo_url["sharepoint_sync"]
-}
-
-moved {
-  from = aws_ssm_parameter.reembed_url
-  to   = aws_ssm_parameter.fifo_url["reembed"]
-}
-
-moved {
-  from = aws_ssm_parameter.reprocess_url
-  to   = aws_ssm_parameter.fifo_url["reprocess"]
-}
-
-moved {
-  from = aws_ssm_parameter.deletion_url
-  to   = aws_ssm_parameter.fifo_url["deletion"]
 }

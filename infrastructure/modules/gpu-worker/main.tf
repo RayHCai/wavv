@@ -165,6 +165,18 @@ resource "aws_iam_policy" "gpu_worker_cicd_deploy" {
         Resource = "arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter/${var.environment}/gpu-worker/*"
       },
       {
+        Sid    = "SSMSendCommand"
+        Effect = "Allow"
+        Action = [
+          "ssm:SendCommand",
+          "ssm:GetCommandInvocation"
+        ]
+        Resource = [
+          "arn:aws:ec2:${var.aws_region}:${data.aws_caller_identity.current.account_id}:instance/${aws_spot_instance_request.gpu_worker.spot_instance_id}",
+          "arn:aws:ssm:${var.aws_region}::document/AWS-RunShellScript"
+        ]
+      },
+      {
         Sid    = "S3DeployArtifactsRead"
         Effect = "Allow"
         Action = [

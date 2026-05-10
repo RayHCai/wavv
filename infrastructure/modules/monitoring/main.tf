@@ -17,6 +17,9 @@ resource "aws_cloudwatch_metric_alarm" "cpu_high" {
   alarm_description   = "CPU utilization high for ${each.key}"
   treat_missing_data  = "notBreaching"
 
+  alarm_actions = var.alarm_sns_topic_arn != "" ? [var.alarm_sns_topic_arn] : []
+  ok_actions    = var.alarm_sns_topic_arn != "" ? [var.alarm_sns_topic_arn] : []
+
   dimensions = {
     ClusterName = each.value.cluster_name
     ServiceName = each.value.service_name
@@ -38,6 +41,9 @@ resource "aws_cloudwatch_metric_alarm" "memory_high" {
   threshold           = var.memory_alarm_threshold
   alarm_description   = "Memory utilization high for ${each.key}"
   treat_missing_data  = "notBreaching"
+
+  alarm_actions = var.alarm_sns_topic_arn != "" ? [var.alarm_sns_topic_arn] : []
+  ok_actions    = var.alarm_sns_topic_arn != "" ? [var.alarm_sns_topic_arn] : []
 
   dimensions = {
     ClusterName = each.value.cluster_name

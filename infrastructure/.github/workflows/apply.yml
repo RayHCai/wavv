@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths:
       - 'modules/**'
-      - 'environments/**'
+      - 'environments/deploy/**'
   workflow_dispatch:
     inputs:
       environment:
@@ -26,7 +26,7 @@ permissions:
 
 jobs:
   # ---------------------------------------------------------------------------
-  # Staging — always applies first
+  # Staging — always applies first (skipped for production-only dispatch)
   # ---------------------------------------------------------------------------
   apply-staging:
     name: Apply Staging
@@ -38,7 +38,7 @@ jobs:
     environment: staging
     defaults:
       run:
-        working-directory: environments/staging
+        working-directory: environments/deploy
     steps:
       - uses: actions/checkout@v4
 
@@ -55,13 +55,13 @@ jobs:
           terraform_version: ${{ env.TF_VERSION }}
 
       - name: Terraform Init
-        run: terraform init
+        run: terraform init -backend-config=backend-staging.hcl
 
       - name: Terraform Validate
         run: terraform validate
 
       - name: Terraform Plan
-        run: terraform plan -out=tfplan
+        run: terraform plan -var-file=staging.tfvars -out=tfplan
 
       - name: Terraform Apply
         run: terraform apply -auto-approve tfplan
@@ -75,20 +75,25 @@ jobs:
           echo "- **Commit:** ${{ github.sha }}" >> $GITHUB_STEP_SUMMARY
 
   # ---------------------------------------------------------------------------
-  # Production — applies after staging succeeds
+  # Production — applies after staging succeeds (or directly if production-only)
   # ---------------------------------------------------------------------------
   apply-production:
     name: Apply Production
     needs: apply-staging
     if: >
-      github.event_name == 'push' ||
-      github.event.inputs.environment == 'production' ||
-      github.event.inputs.environment == 'all'
+      always() &&
+      !failure() &&
+      !cancelled() &&
+      (
+        github.event_name == 'push' ||
+        github.event.inputs.environment == 'production' ||
+        github.event.inputs.environment == 'all'
+      )
     runs-on: ubuntu-latest
     environment: production
     defaults:
       run:
-        working-directory: environments/production
+        working-directory: environments/deploy
     steps:
       - uses: actions/checkout@v4
 
@@ -105,13 +110,13 @@ jobs:
           terraform_version: ${{ env.TF_VERSION }}
 
       - name: Terraform Init
-        run: terraform init
+        run: terraform init -backend-config=backend-production.hcl
 
       - name: Terraform Validate
         run: terraform validate
 
       - name: Terraform Plan
-        run: terraform plan -out=tfplan
+        run: terraform plan -var-file=production.tfvars -out=tfplan
 
       - name: Terraform Apply
         run: terraform apply -auto-approve tfplan

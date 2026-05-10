@@ -32,3 +32,9 @@ variable "receive_wait_time_seconds" {
   type        = number
   default     = 20
 }
+
+variable "alarm_sns_topic_arn" {
+  description = "SNS topic ARN for DLQ alarm notifications (leave empty to disable)"
+  type        = string
+  default     = ""
+}
