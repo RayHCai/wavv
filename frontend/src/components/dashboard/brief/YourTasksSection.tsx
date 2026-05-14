@@ -109,7 +109,7 @@ export function YourTasksSection({
         >
             <div className="flex items-baseline justify-between gap-3 mb-4 flex-wrap">
                 <h2 className="text-section text-gray-900">Your tasks</h2>
-                <span className="text-[13px] text-gray-500 shrink-0">
+                <span className="text-body-sm text-gray-500 shrink-0">
                     {todayTasks.length > 0
                         ? `${todayTasks.length} due today`
                         : `${total ?? tasks.length} tasks`}
@@ -177,25 +177,25 @@ export function YourTasksSection({
                                     style={{ height: ROW_HEIGHT }}
                                 >
                                     <div className="flex-1 min-w-0">
-                                        <span className="text-[14px] text-gray-900 block truncate">
+                                        <span className="text-body text-gray-900 block truncate">
                                             {task.name}
                                         </span>
                                         <div className="flex items-center gap-2 mt-1">
                                             <span
                                                 className={cn(
-                                                    'inline-flex items-center rounded-sm px-1.5 py-0.5 text-[11px] font-medium',
+                                                    'inline-flex items-center rounded-sm px-1.5 py-0.5 text-meta',
                                                     config.className,
                                                 )}
                                             >
                                                 {config.label}
                                             </span>
                                             {task.project?.name && (
-                                                <span className="text-[12px] text-gray-400 truncate max-w-[140px]">
+                                                <span className="text-body-sm text-gray-500 truncate max-w-[140px]">
                                                     {task.project.name}
                                                 </span>
                                             )}
                                             {dueLabel && (
-                                                <span className="text-[12px] text-gray-400">
+                                                <span className="text-body-sm text-gray-500">
                                                     {dueLabel}
                                                 </span>
                                             )}
@@ -211,7 +211,7 @@ export function YourTasksSection({
 
                 {totalPages !== undefined && totalPages > 1 && (
                     <div className="flex items-center justify-between px-3 sm:px-5 py-2.5 border-t border-gray-100">
-                        <span className="text-[12px] text-gray-400">
+                        <span className="text-body-sm text-gray-500">
                             Page {page} of {totalPages}
                         </span>
                         <div className="flex items-center gap-1">

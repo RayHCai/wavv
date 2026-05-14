@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '@clerk/nextjs';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Loader2, Mail, Send, Clock, UserPlus } from 'lucide-react';
+import { Loader2, Send, Clock, UserPlus } from 'lucide-react';
 import { InviteStatusBadge } from '@/components/shared/InviteStatusBadge';
 import {
     projectApi,
@@ -298,17 +298,14 @@ export function ProjectGuestsTab({ project }: ProjectGuestsTabProps) {
             )}
 
             {/* Guest Access Links */}
-            <div className="bg-card rounded-lg shadow-sm overflow-hidden border border-gray-200">
-                {isLoadingInvites ? (
+            {isLoadingInvites ? (
+                <div className="bg-card rounded-lg shadow-sm overflow-hidden border border-gray-200">
                     <div className="flex items-center justify-center py-12">
                         <Loader2 className="h-5 w-5 animate-spin text-gray-500" />
                     </div>
-                ) : invites.length === 0 ? (
-                    <div className="text-center py-12 text-gray-500">
-                        <Mail className="h-10 w-10 mx-auto mb-2.5 opacity-40" />
-                        <p className="text-[12px]">No guest invitations yet.</p>
-                    </div>
-                ) : (
+                </div>
+            ) : invites.length > 0 ? (
+                <div className="bg-card rounded-lg shadow-sm overflow-hidden border border-gray-200">
                     <div className="divide-y divide-[color:var(--gray-100)]">
                         {pendingInvites.length > 0 && (
                             <div>
@@ -347,8 +344,8 @@ export function ProjectGuestsTab({ project }: ProjectGuestsTabProps) {
                             </div>
                         )}
                     </div>
-                )}
-            </div>
+                </div>
+            ) : null}
         </>
     );
 }

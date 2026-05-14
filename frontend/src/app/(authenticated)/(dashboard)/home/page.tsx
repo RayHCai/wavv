@@ -144,7 +144,7 @@ export default function HomePage() {
 
             <div className="flex-1 overflow-hidden">
                 <div className="max-w-[960px] mx-auto px-4 sm:px-6 md:px-8 pt-6 sm:pt-8 md:pt-10">
-                    <div className="max-w-[680px]">
+                    <div className="max-w-[680px] mx-auto">
                         <BriefHeader userName={userName} />
 
                         <div className="mt-6 md:mt-8">

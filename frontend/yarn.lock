@@ -259,11 +259,6 @@
     "@babel/plugin-transform-modules-commonjs" "^7.27.1"
     "@babel/plugin-transform-typescript" "^7.28.5"
 
-"@babel/runtime@^7.28.6":
-  version "7.28.6"
-  resolved "https://registry.npmjs.org/@babel/runtime/-/runtime-7.28.6.tgz"
-  integrity sha512-05WQkdpL9COIMz4LjTxGpPNCdlpyimKppYNoJ5Di5EUObifl8t4tuLuUBBZEpoLYOmfvIWrsp9fCl0HoPRVTdA==
-
 "@babel/template@^7.28.6":
   version "7.28.6"
   resolved "https://registry.npmjs.org/@babel/template/-/template-7.28.6.tgz"
@@ -807,56 +802,6 @@
     "@jridgewell/resolve-uri" "^3.1.0"
     "@jridgewell/sourcemap-codec" "^1.4.14"
 
-"@knocklabs/client@^0.20.4":
-  version "0.20.4"
-  resolved "https://registry.npmjs.org/@knocklabs/client/-/client-0.20.4.tgz"
-  integrity sha512-AhPtdOySBps29igGprRlVRWXpcwGsNkCjWpAPQxnZcJxOvRFgHLEJs8LiRkw4/CcQIg/rVNkJx8pc7mW2AK5sw==
-  dependencies:
-    "@babel/runtime" "^7.28.6"
-    "@knocklabs/types" "^0.1.5"
-    "@tanstack/store" "^0.7.2"
-    "@types/phoenix" "^1.6.6"
-    axios "^1.11.0"
-    axios-retry "^4.5.0"
-    eventemitter2 "^6.4.5"
-    jwt-decode "^4.0.0"
-    nanoid "^3.3.11"
-    phoenix "1.7.21"
-    urlpattern-polyfill "^10.0.0"
-
-"@knocklabs/react-core@^0.12.5":
-  version "0.12.5"
-  resolved "https://registry.npmjs.org/@knocklabs/react-core/-/react-core-0.12.5.tgz"
-  integrity sha512-QSuAUsKLzzGyB6WQ4XplC9MfJqElS+d+rTfDExrCAAS7+gH0viWQiHk7ggbCPTOilZpfLPhyRXUgNnGb0EvHlQ==
-  dependencies:
-    "@knocklabs/client" "^0.20.4"
-    "@tanstack/react-store" "^0.7.3"
-    date-fns "^4.0.0"
-    fast-deep-equal "^3.1.3"
-    swr "^2.3.3"
-
-"@knocklabs/react@^0.10.4":
-  version "0.10.5"
-  resolved "https://registry.npmjs.org/@knocklabs/react/-/react-0.10.5.tgz"
-  integrity sha512-Lm9yHD7a92j7Kj70Hc4UZw304Ftuo6ZGu7MIkLTow/KMkgZhVxgzLSih/HCNOTGUhsJ3NFbN6mWdDmfoB2v1hQ==
-  dependencies:
-    "@knocklabs/client" "^0.20.4"
-    "@knocklabs/react-core" "^0.12.5"
-    "@popperjs/core" "^2.11.8"
-    "@radix-ui/react-dialog" "^1.1.15"
-    "@telegraph/combobox" "^0.1.16"
-    "@telegraph/icon" "^0.2.7"
-    "@telegraph/layout" "^0.2.3"
-    "@telegraph/tokens" "^0.1.2"
-    "@telegraph/typography" "^0.1.25"
-    clsx "^2.1.1"
-    lodash.debounce "^4.0.8"
-
-"@knocklabs/types@^0.1.5":
-  version "0.1.5"
-  resolved "https://registry.npmjs.org/@knocklabs/types/-/types-0.1.5.tgz"
-  integrity sha512-Wu/0XsrTKBM2JO2eoazhz6MWpnmm6uCUsozPyg4aeJS7vndtqLPwniW6fzVn1gSrR7upWkWThrv5ZzokZ6BAHQ==
-
 "@modelcontextprotocol/sdk@^1.26.0":
   version "1.27.0"
   resolved "https://registry.npmjs.org/@modelcontextprotocol/sdk/-/sdk-1.27.0.tgz"
@@ -1025,11 +970,6 @@
   version "0.2.9"
   resolved "https://registry.npmjs.org/@pkgr/core/-/core-0.2.9.tgz"
   integrity sha512-QNqXyfVS2wm9hweSYD2O7F0G06uurj9kZ96TRQE5Y9hU7+tgdZwIkbAKc5Ocy1HxEY2kuDQa6cQ1WRs/O5LFKA==
-
-"@popperjs/core@^2.11.8":
-  version "2.11.8"
-  resolved "https://registry.npmjs.org/@popperjs/core/-/core-2.11.8.tgz"
-  integrity sha512-P1st0aksCrn9sGZhp8GMYwBnQsbvAWsZAX44oXNNvLHGqAOcoVxmjZiohstwQ7SqKnbR47akdNi+uleWD8+g6A==
 
 "@radix-ui/number@1.1.1":
   version "1.1.1"
@@ -1201,7 +1141,7 @@
   resolved "https://registry.npmjs.org/@radix-ui/react-direction/-/react-direction-1.1.1.tgz"
   integrity sha512-1UEWRX6jnOA2y4H5WczZ44gOOjTEmlqv1uNW4GAJEO5+bauCBhv8snY65Iw5/VOS/ghKN9gr2KjnLKxrsvoMVw==
 
-"@radix-ui/react-dismissable-layer@1.1.11", "@radix-ui/react-dismissable-layer@^1.1.11":
+"@radix-ui/react-dismissable-layer@1.1.11":
   version "1.1.11"
   resolved "https://registry.npmjs.org/@radix-ui/react-dismissable-layer/-/react-dismissable-layer-1.1.11.tgz"
   integrity sha512-Nqcp+t5cTB8BinFkZgXiMJniQH0PsUt2k51FUhbdfeKvc4ACcG2uQniY/8+h1Yv6Kza4Q7lD7PQV0z0oicE0Mg==
@@ -1287,7 +1227,7 @@
   dependencies:
     "@radix-ui/react-primitive" "2.1.4"
 
-"@radix-ui/react-menu@2.1.16", "@radix-ui/react-menu@^2.1.16":
+"@radix-ui/react-menu@2.1.16":
   version "2.1.16"
   resolved "https://registry.npmjs.org/@radix-ui/react-menu/-/react-menu-2.1.16.tgz"
   integrity sha512-72F2T+PLlphrqLcAotYPp0uJMr5SjP5SL01wfEspJbru5Zs5vQaSHb4VB3ZMJPimgHHCHG7gMOeOB9H3Hdmtxg==
@@ -1422,14 +1362,6 @@
   integrity sha512-bpIxvq03if6UNwXZ+HTK71JLh4APvnXntDc6XOX8UVq4XQOVl7lwok0AvIl+b8zgCw3fSaVTZMpAPPagXbKmHQ==
   dependencies:
     "@radix-ui/react-primitive" "2.1.3"
-    "@radix-ui/react-use-layout-effect" "1.1.1"
-
-"@radix-ui/react-portal@^1.1.10":
-  version "1.1.10"
-  resolved "https://registry.npmjs.org/@radix-ui/react-portal/-/react-portal-1.1.10.tgz"
-  integrity sha512-4kY9IVa6+9nJPsYmngK5Uk2kUmZnv7ChhHAFeQ5oaj8jrR1bIi3xww8nH71pz1/Ve4d/cXO3YxT8eikt1B0a8w==
-  dependencies:
-    "@radix-ui/react-primitive" "2.1.4"
     "@radix-ui/react-use-layout-effect" "1.1.1"
 
 "@radix-ui/react-presence@1.1.5":
@@ -1573,7 +1505,7 @@
   dependencies:
     "@radix-ui/react-compose-refs" "1.1.2"
 
-"@radix-ui/react-slot@1.2.4", "@radix-ui/react-slot@^1.2.3", "@radix-ui/react-slot@^1.2.4":
+"@radix-ui/react-slot@1.2.4", "@radix-ui/react-slot@^1.2.4":
   version "1.2.4"
   resolved "https://registry.npmjs.org/@radix-ui/react-slot/-/react-slot-1.2.4.tgz"
   integrity sha512-Jl+bCv8HxKnlTLVrcDE8zTMJ09R9/ukw4qBs/oZClOfoQk/cOTbDn+NceXfV7j09YPVQUryJPHurafcSg6EVKA==
@@ -1683,7 +1615,7 @@
   resolved "https://registry.npmjs.org/@radix-ui/react-use-callback-ref/-/react-use-callback-ref-1.1.1.tgz"
   integrity sha512-FkBMwD+qbGQeMu1cOHnuGB6x4yzPjho8ap5WtbEJ26umhgqVXbhekKUQO+hZEL1vU92a3wHwdp0HAcqAUF5iDg==
 
-"@radix-ui/react-use-controllable-state@1.2.2", "@radix-ui/react-use-controllable-state@^1.2.2":
+"@radix-ui/react-use-controllable-state@1.2.2":
   version "1.2.2"
   resolved "https://registry.npmjs.org/@radix-ui/react-use-controllable-state/-/react-use-controllable-state-1.2.2.tgz"
   integrity sha512-BjasUjixPFdS+NKkypcyyN5Pmg83Olst0+c6vGov0diwTEo6mgdqVR6hxcEgFuh4QrAs7Rc+9KuGJ9TVCj0Zzg==
@@ -1742,13 +1674,6 @@
   integrity sha512-pzJq12tEaaIhqjbzpCuv/OypJY/BPavOofm+dbab+MHLajy277+1lLm6JFcGgF5eskJ6mquGirhXY2GD/8u8Ug==
   dependencies:
     "@radix-ui/react-primitive" "2.1.3"
-
-"@radix-ui/react-visually-hidden@^1.2.4":
-  version "1.2.4"
-  resolved "https://registry.npmjs.org/@radix-ui/react-visually-hidden/-/react-visually-hidden-1.2.4.tgz"
-  integrity sha512-kaeiyGCe844dkb9AVF+rb4yTyb1LiLN/e3es3nLiRyN4dC8AduBYPMnnNlDjX2VDOcvDEiPnRNMJeWCfsX0txg==
-  dependencies:
-    "@radix-ui/react-primitive" "2.1.4"
 
 "@radix-ui/rect@1.1.1":
   version "1.1.1"
@@ -1908,14 +1833,6 @@
   dependencies:
     postcss-selector-parser "6.0.10"
 
-"@tanstack/react-store@^0.7.3":
-  version "0.7.7"
-  resolved "https://registry.npmjs.org/@tanstack/react-store/-/react-store-0.7.7.tgz"
-  integrity sha512-qqT0ufegFRDGSof9D/VqaZgjNgp4tRPHZIJq2+QIHkMUtHjaJ0lYrrXjeIUJvjnTbgPfSD1XgOMEt0lmANn6Zg==
-  dependencies:
-    "@tanstack/store" "0.7.7"
-    use-sync-external-store "^1.5.0"
-
 "@tanstack/react-virtual@^3.13.24":
   version "3.13.24"
   resolved "https://registry.npmjs.org/@tanstack/react-virtual/-/react-virtual-3.13.24.tgz"
@@ -1923,214 +1840,10 @@
   dependencies:
     "@tanstack/virtual-core" "3.14.0"
 
-"@tanstack/store@0.7.7", "@tanstack/store@^0.7.2":
-  version "0.7.7"
-  resolved "https://registry.npmjs.org/@tanstack/store/-/store-0.7.7.tgz"
-  integrity sha512-xa6pTan1bcaqYDS9BDpSiS63qa6EoDkPN9RsRaxHuDdVDNntzq3xNwR5YKTU/V3SkSyC9T4YVOPh2zRQN0nhIQ==
-
 "@tanstack/virtual-core@3.14.0":
   version "3.14.0"
   resolved "https://registry.npmjs.org/@tanstack/virtual-core/-/virtual-core-3.14.0.tgz"
   integrity sha512-JLANqGy/D6k4Ujmh8Tr25lGimuOXNiaVyXaCAZS0W+1390sADdGnyUdSWNIfd49gebtIxGMij4IktRVzrdr12Q==
-
-"@telegraph/appearance@^0.0.12":
-  version "0.0.12"
-  resolved "https://registry.npmjs.org/@telegraph/appearance/-/appearance-0.0.12.tgz"
-  integrity sha512-qPBpHa9pYFEvBMsNt8+4PzjJ/tcQFcuDoUDjgbd1dUtdggs4JWP8GmP976BY9aKm/6aFJDkXUpIlVhahpsukBQ==
-  dependencies:
-    "@radix-ui/react-slot" "^1.2.3"
-
-"@telegraph/button@^0.3.6":
-  version "0.3.6"
-  resolved "https://registry.npmjs.org/@telegraph/button/-/button-0.3.6.tgz"
-  integrity sha512-F4GB+MTz8g0xZFfETz9ZRnEdzZYCobiAGDGsvCcYAykWKit1b/0/m5Y6tFC7pVY5pzmu3gGu/LvTq79ptG8YMA==
-  dependencies:
-    "@telegraph/helpers" "^0.0.15"
-    "@telegraph/icon" "^0.3.5"
-    "@telegraph/layout" "^0.3.3"
-    "@telegraph/style-engine" "^0.2.2"
-    "@telegraph/typography" "^0.1.29"
-    clsx "^2.1.1"
-    lucide-react "^0.544.0"
-
-"@telegraph/combobox@^0.1.16":
-  version "0.1.28"
-  resolved "https://registry.npmjs.org/@telegraph/combobox/-/combobox-0.1.28.tgz"
-  integrity sha512-vFARqd4TjNZsviOTA6yUnugJcadsE3tlw2u6ky6j0v5I4C8jaFGweM1E7RpCQHRIoqygDeDmkTVbvJMZ2s9JfQ==
-  dependencies:
-    "@radix-ui/react-dismissable-layer" "^1.1.11"
-    "@radix-ui/react-menu" "^2.1.16"
-    "@radix-ui/react-portal" "^1.1.10"
-    "@radix-ui/react-use-controllable-state" "^1.2.2"
-    "@radix-ui/react-visually-hidden" "^1.2.4"
-    "@telegraph/button" "^0.3.6"
-    "@telegraph/compose-refs" "^0.0.8"
-    "@telegraph/helpers" "^0.0.15"
-    "@telegraph/icon" "^0.3.5"
-    "@telegraph/input" "^0.1.7"
-    "@telegraph/layout" "^0.3.3"
-    "@telegraph/menu" "^0.1.20"
-    "@telegraph/tag" "^0.0.115"
-    "@telegraph/tooltip" "^0.0.62"
-    "@telegraph/truncate" "^0.0.18"
-    "@telegraph/typography" "^0.1.29"
-    lucide-react "^0.544.0"
-    motion "^12.23.12"
-
-"@telegraph/compose-refs@^0.0.7":
-  version "0.0.7"
-  resolved "https://registry.npmjs.org/@telegraph/compose-refs/-/compose-refs-0.0.7.tgz"
-  integrity sha512-/LYH6m9oJSd7sf0OzQojW1ae2rk1cnXpowJAb02I7iDNAeZzetJgt0IRbzATlajng8VClTHn9zaPaQzWPSS8RA==
-
-"@telegraph/compose-refs@^0.0.8":
-  version "0.0.8"
-  resolved "https://registry.npmjs.org/@telegraph/compose-refs/-/compose-refs-0.0.8.tgz"
-  integrity sha512-cPqJoHg0nH/sSs9rlkYOp3L3J09Yc/wUGPv8Z6hHIP94iNBS6vHyt6wXxwfaitNT1UdFqXQd1+Jh7Qt06sitQg==
-
-"@telegraph/helpers@^0.0.13":
-  version "0.0.13"
-  resolved "https://registry.npmjs.org/@telegraph/helpers/-/helpers-0.0.13.tgz"
-  integrity sha512-mDb6r7v8IMT7NpaD7xn2Nn/QJNsbBgTaQfR1CFW6WHS02sNiCopWpeUpUGzj9u57LrYaJF5CaxNbxJA2hu/34Q==
-
-"@telegraph/helpers@^0.0.15":
-  version "0.0.15"
-  resolved "https://registry.npmjs.org/@telegraph/helpers/-/helpers-0.0.15.tgz"
-  integrity sha512-j+Q7pYcv83cdb9/lT/dfRfTZRskqUNv1clSGxFFIT7wDLUF6KAC1nsCvqpBOlGAUQYRtRqaivOnJeXBVr2YYog==
-
-"@telegraph/icon@^0.2.7":
-  version "0.2.7"
-  resolved "https://registry.npmjs.org/@telegraph/icon/-/icon-0.2.7.tgz"
-  integrity sha512-j2J0Y7B6T1mkh7+Gbv5onQlo6ijzfeL1N8H1gFBDF00FONgDxGBbPq5MoSNSQm2GHYOX2QK3Vvq8tEyMhODUeQ==
-  dependencies:
-    "@telegraph/helpers" "^0.0.13"
-    "@telegraph/typography" "^0.1.25"
-    clsx "^2.1.1"
-    lucide-react "^0.544.0"
-
-"@telegraph/icon@^0.3.5":
-  version "0.3.5"
-  resolved "https://registry.npmjs.org/@telegraph/icon/-/icon-0.3.5.tgz"
-  integrity sha512-Ynhyu5dxRA8+rKJRpS/3zPwjlwlr0eGNO0w3q0Kp21GAoTkLghLvdaeTiqFyGDvKgfQPTFy5nebW8v9sA6/I1Q==
-  dependencies:
-    "@telegraph/helpers" "^0.0.15"
-    "@telegraph/typography" "^0.1.29"
-    clsx "^2.1.1"
-    lucide-react "^0.544.0"
-
-"@telegraph/input@^0.1.7":
-  version "0.1.7"
-  resolved "https://registry.npmjs.org/@telegraph/input/-/input-0.1.7.tgz"
-  integrity sha512-tnzPKk7MQPC5S0EFbZq+CoO8ggyQnsAiMEgJbGZK6c7Dcp+yzb2IKMKzoO7Pm+Ko8JT6P0NV5PmW+L5aKFDxHQ==
-  dependencies:
-    "@radix-ui/react-slot" "^1.2.3"
-    "@telegraph/compose-refs" "^0.0.8"
-    "@telegraph/helpers" "^0.0.15"
-    "@telegraph/layout" "^0.3.3"
-    "@telegraph/typography" "^0.1.29"
-    clsx "^2.1.1"
-
-"@telegraph/layout@^0.2.3":
-  version "0.2.3"
-  resolved "https://registry.npmjs.org/@telegraph/layout/-/layout-0.2.3.tgz"
-  integrity sha512-7SwHE2fjOqjGU6VaCCLcAL5u81KjjHkTH2I5RNcy7lbRPF1M9uAU6AgQ9Sn347cJGFC5GzW5Ae6tI30YyTD/Qw==
-  dependencies:
-    "@telegraph/compose-refs" "^0.0.7"
-    "@telegraph/helpers" "^0.0.13"
-    "@telegraph/style-engine" "^0.1.16"
-    clsx "^2.1.1"
-
-"@telegraph/layout@^0.3.3":
-  version "0.3.3"
-  resolved "https://registry.npmjs.org/@telegraph/layout/-/layout-0.3.3.tgz"
-  integrity sha512-/bJFwh4ZyReYxybGBNKb84A3M3f4v4TEfqdII52ZFoOTngg4k1ppzqfcBw8NvSzt/JinQoH0TQlab2LuAZg8bw==
-  dependencies:
-    "@telegraph/compose-refs" "^0.0.8"
-    "@telegraph/helpers" "^0.0.15"
-    "@telegraph/style-engine" "^0.2.2"
-    clsx "^2.1.1"
-
-"@telegraph/menu@^0.1.20":
-  version "0.1.20"
-  resolved "https://registry.npmjs.org/@telegraph/menu/-/menu-0.1.20.tgz"
-  integrity sha512-h6ZgVYGG2bPOTGlJ6f/FEWfghxaZ9HPsfVeVA0t15KlODaIgyMLc2OzRJUAO0extFj7nwPr1XTUoPmYXd4scWg==
-  dependencies:
-    "@radix-ui/react-menu" "^2.1.16"
-    "@radix-ui/react-use-controllable-state" "^1.2.2"
-    "@telegraph/button" "^0.3.6"
-    "@telegraph/helpers" "^0.0.15"
-    "@telegraph/icon" "^0.3.5"
-    "@telegraph/layout" "^0.3.3"
-    lucide-react "^0.544.0"
-    motion "^12.23.12"
-
-"@telegraph/style-engine@^0.1.16":
-  version "0.1.16"
-  resolved "https://registry.npmjs.org/@telegraph/style-engine/-/style-engine-0.1.16.tgz"
-  integrity sha512-uqgfpKglrJgTZQ57pBZhpbA7GUsUM5jZ22qI0qOyxYlR3ySkVN30aHmcFYwxawccDOVNSCLBqAVgeor4tgUSpA==
-  dependencies:
-    "@telegraph/tokens" "^0.1.2"
-    postcss "^8.5.3"
-
-"@telegraph/style-engine@^0.2.2":
-  version "0.2.2"
-  resolved "https://registry.npmjs.org/@telegraph/style-engine/-/style-engine-0.2.2.tgz"
-  integrity sha512-kofss1xaPCK3yyeAMSu7gNCYbj6LgEwhoc8WnEe5ihQa1Sry39abN8sehYk7uvka60S6Tvx0/ob01ce3S4DC8A==
-  dependencies:
-    "@telegraph/tokens" "^0.1.3"
-    postcss "^8.5.6"
-
-"@telegraph/tag@^0.0.115":
-  version "0.0.115"
-  resolved "https://registry.npmjs.org/@telegraph/tag/-/tag-0.0.115.tgz"
-  integrity sha512-qzOXhXm01zr0yuDUa7vr+R7W19A/yz0b+Iwf13Fzeys6nAhLZ5M3mvOrNWF1o7QZICRUtBlT7zfjfnTPk8RJzw==
-  dependencies:
-    "@telegraph/button" "^0.3.6"
-    "@telegraph/compose-refs" "^0.0.8"
-    "@telegraph/helpers" "^0.0.15"
-    "@telegraph/icon" "^0.3.5"
-    "@telegraph/layout" "^0.3.3"
-    "@telegraph/tooltip" "^0.0.62"
-    "@telegraph/typography" "^0.1.29"
-    clsx "^2.1.1"
-    lucide-react "^0.544.0"
-    motion "^12.23.12"
-
-"@telegraph/tokens@^0.1.2", "@telegraph/tokens@^0.1.3":
-  version "0.1.3"
-  resolved "https://registry.npmjs.org/@telegraph/tokens/-/tokens-0.1.3.tgz"
-  integrity sha512-mmoGVbTQFhxayxik1ntQFYruRgP92KfPe3Wzh7vngwuC/2TCnQe2fWkTjqVToLHYDLufOhY5qapoue8CfAoODw==
-
-"@telegraph/tooltip@^0.0.62":
-  version "0.0.62"
-  resolved "https://registry.npmjs.org/@telegraph/tooltip/-/tooltip-0.0.62.tgz"
-  integrity sha512-5uZGD+WEx61kbf4WGpmRT/PR7117JSREW3TJWmH2k/tDPe5goab7NJ2uHeg7zkLLAM2ZQNVqflIxNasfBSJk7w==
-  dependencies:
-    "@radix-ui/react-tooltip" "^1.2.8"
-    "@radix-ui/react-use-controllable-state" "^1.2.2"
-    "@telegraph/appearance" "^0.0.12"
-    "@telegraph/helpers" "^0.0.15"
-    "@telegraph/layout" "^0.3.3"
-    "@telegraph/typography" "^0.1.29"
-    motion "^12.23.12"
-
-"@telegraph/truncate@^0.0.18":
-  version "0.0.18"
-  resolved "https://registry.npmjs.org/@telegraph/truncate/-/truncate-0.0.18.tgz"
-  integrity sha512-nCZnWZ1QJZmme/ActRxK+bIT2am5ffgWjLxIqiLINyTAVAyRy/LYFiDQeJf/BYNrVYLZW5QJlU9ELY/ZM7LUUw==
-  dependencies:
-    "@telegraph/helpers" "^0.0.15"
-    "@telegraph/tooltip" "^0.0.62"
-    "@telegraph/typography" "^0.1.29"
-
-"@telegraph/typography@^0.1.25", "@telegraph/typography@^0.1.29":
-  version "0.1.29"
-  resolved "https://registry.npmjs.org/@telegraph/typography/-/typography-0.1.29.tgz"
-  integrity sha512-VCy+7h2SmHQYUxg+ANuBx8uagukwYEiCtK1+S+F6+7e13iD20q34wgJ9hfxvRrqzCWza9uUsI72bGOfV5Ms8yw==
-  dependencies:
-    "@telegraph/helpers" "^0.0.15"
-    "@telegraph/layout" "^0.3.3"
-    "@telegraph/style-engine" "^0.2.2"
-    clsx "^2.1.1"
 
 "@ts-morph/common@~0.27.0":
   version "0.27.0"
@@ -2202,11 +1915,6 @@
   integrity sha512-Rs1bVAIdBs5gbTIKza/tgpMuG1k3U/UMJLWecIMxNdJFDMzcM5LOiLVRYh3PilWEYDIeUDv7bpiHPLPsbydGcw==
   dependencies:
     undici-types "~6.21.0"
-
-"@types/phoenix@^1.6.6":
-  version "1.6.7"
-  resolved "https://registry.npmjs.org/@types/phoenix/-/phoenix-1.6.7.tgz"
-  integrity sha512-oN9ive//QSBkf19rfDv45M7eZPi0eEXylht2OLEXicu5b4KoQ1OzXIw+xDSGWxSxe1JmepRR/ZH283vsu518/Q==
 
 "@types/react-dom@^19":
   version "19.2.3"
@@ -2662,11 +2370,6 @@ async-function@^1.0.0:
   resolved "https://registry.npmjs.org/async-function/-/async-function-1.0.0.tgz"
   integrity sha512-hsU18Ae8CDTR6Kgu9DYf0EbCr/a5iGL0rytQDobUcdpYOKokk8LEjVphnXkDkgpi0wYVsqrXuP0bZxJaTqdgoA==
 
-asynckit@^0.4.0:
-  version "0.4.0"
-  resolved "https://registry.npmjs.org/asynckit/-/asynckit-0.4.0.tgz"
-  integrity sha512-Oei9OH4tRh0YqU3GxhX79dM/mwVgvbZJaSNaRk+bshkj0S5cfHcgYakreBjrHwatXKbz+IoIdYLxrKim2MjW0Q==
-
 available-typed-arrays@^1.0.7:
   version "1.0.7"
   resolved "https://registry.npmjs.org/available-typed-arrays/-/available-typed-arrays-1.0.7.tgz"
@@ -2678,22 +2381,6 @@ axe-core@^4.10.0:
   version "4.11.1"
   resolved "https://registry.npmjs.org/axe-core/-/axe-core-4.11.1.tgz"
   integrity sha512-BASOg+YwO2C+346x3LZOeoovTIoTrRqEsqMa6fmfAV0P+U9mFr9NsyOEpiYvFjbc64NMrSswhV50WdXzdb/Z5A==
-
-axios-retry@^4.5.0:
-  version "4.5.0"
-  resolved "https://registry.npmjs.org/axios-retry/-/axios-retry-4.5.0.tgz"
-  integrity sha512-aR99oXhpEDGo0UuAlYcn2iGRds30k366Zfa05XWScR9QaQD4JYiP3/1Qt1u7YlefUOK+cn0CcwoL1oefavQUlQ==
-  dependencies:
-    is-retry-allowed "^2.2.0"
-
-axios@^1.11.0:
-  version "1.13.5"
-  resolved "https://registry.npmjs.org/axios/-/axios-1.13.5.tgz"
-  integrity sha512-cz4ur7Vb0xS4/KUN0tPWe44eqxrIu31me+fbang3ijiNscE129POzipJJA6zniq2C/Z6sJCjMimjS8Lc/GAs8Q==
-  dependencies:
-    follow-redirects "^1.15.11"
-    form-data "^4.0.5"
-    proxy-from-env "^1.1.0"
 
 axobject-query@^4.1.0:
   version "4.1.0"
@@ -2988,13 +2675,6 @@ colorette@^2.0.20:
   resolved "https://registry.npmjs.org/colorette/-/colorette-2.0.20.tgz"
   integrity sha512-IfEDxwoWIjkeXL1eXcDiow4UbKjhLdq6/EuSVR9GMN7KVH3r9gQ83e73hsz1Nd1T3ijd5xv1wcWRYO+D6kCI2w==
 
-combined-stream@^1.0.8:
-  version "1.0.8"
-  resolved "https://registry.npmjs.org/combined-stream/-/combined-stream-1.0.8.tgz"
-  integrity sha512-FQN4MRfuJeHf7cBbBMJFXhKSDq+2kAArBlmRBvcvFE5BB1HZKXtSFASDhdlz9zOYwxh8lDdnvmMOe/+5cdoEdg==
-  dependencies:
-    delayed-stream "~1.0.0"
-
 comma-separated-tokens@^2.0.0:
   version "2.0.3"
   resolved "https://registry.npmjs.org/comma-separated-tokens/-/comma-separated-tokens-2.0.3.tgz"
@@ -3172,7 +2852,7 @@ date-fns-jalali@^4.1.0-0:
   resolved "https://registry.npmjs.org/date-fns-jalali/-/date-fns-jalali-4.1.0-0.tgz"
   integrity sha512-hTIP/z+t+qKwBDcmmsnmjWTduxCg+5KfdqWQvb2X/8C9+knYY6epN/pfxdDuyVlSVeFz0sM5eEfwIUQ70U4ckg==
 
-date-fns@^4.0.0, date-fns@^4.1.0:
+date-fns@^4.1.0:
   version "4.1.0"
   resolved "https://registry.npmjs.org/date-fns/-/date-fns-4.1.0.tgz"
   integrity sha512-Ukq0owbQXxa/U3EGtsdVBkR1w7KOQ5gIBqdH2hkvknzZPYvBxb/aa6E8L7tmjFtkwZBu3UXBbjIgPo/Ez4xaNg==
@@ -3253,11 +2933,6 @@ define-properties@^1.1.3, define-properties@^1.2.1:
     define-data-property "^1.0.1"
     has-property-descriptors "^1.0.0"
     object-keys "^1.1.1"
-
-delayed-stream@~1.0.0:
-  version "1.0.0"
-  resolved "https://registry.npmjs.org/delayed-stream/-/delayed-stream-1.0.0.tgz"
-  integrity sha512-ZySD7Nf91aLB0RxL4KGrKHBXl7Eds1DAmEdcoVawXnLD7SDhpNgtuII2aAkg7a7QS41jxPSZ17p4VdGnMHk3MQ==
 
 depd@^2.0.0, depd@~2.0.0:
   version "2.0.0"
@@ -3785,11 +3460,6 @@ etag@^1.8.1:
   resolved "https://registry.npmjs.org/etag/-/etag-1.8.1.tgz"
   integrity sha512-aIL5Fx7mawVa300al2BnEE4iNvo1qETxLrPI/o05L7z6go7fCw1J6EQmbK4FmJ2AS7kgVF/KEZWufBfdClMcPg==
 
-eventemitter2@^6.4.5:
-  version "6.4.9"
-  resolved "https://registry.npmjs.org/eventemitter2/-/eventemitter2-6.4.9.tgz"
-  integrity sha512-JEPTiaOt9f04oa6NOkc4aH+nVp5I3wEjpHbIPqfgCdD5v5bUzy7xQqwcVO2aDQgOWhI28da57HksMrzK9HlRxg==
-
 eventemitter3@^5.0.1:
   version "5.0.4"
   resolved "https://registry.npmjs.org/eventemitter3/-/eventemitter3-5.0.4.tgz"
@@ -4012,28 +3682,12 @@ flatted@^3.2.9:
   resolved "https://registry.npmjs.org/flatted/-/flatted-3.3.3.tgz"
   integrity sha512-GX+ysw4PBCz0PzosHDepZGANEuFCMLrnRTiEy9McGjmkCQYwRq4A/X786G/fjM/+OjsWSU1ZrY5qyARZmO/uwg==
 
-follow-redirects@^1.15.11:
-  version "1.15.11"
-  resolved "https://registry.npmjs.org/follow-redirects/-/follow-redirects-1.15.11.tgz"
-  integrity sha512-deG2P0JfjrTxl50XGCDyfI97ZGVCxIpfKYmfyrQ54n5FO/0gfIES8C/Psl6kWVDolizcaaxZJnTS0QSMxvnsBQ==
-
 for-each@^0.3.3, for-each@^0.3.5:
   version "0.3.5"
   resolved "https://registry.npmjs.org/for-each/-/for-each-0.3.5.tgz"
   integrity sha512-dKx12eRCVIzqCxFGplyFKJMPvLEWgmNtUrpTiJIR5u97zEhRG8ySrtboPHZXx7daLxQVrl643cTzbab2tkQjxg==
   dependencies:
     is-callable "^1.2.7"
-
-form-data@^4.0.5:
-  version "4.0.5"
-  resolved "https://registry.npmjs.org/form-data/-/form-data-4.0.5.tgz"
-  integrity sha512-8RipRLol37bNs2bhoV67fiTEvdTrbMUYcFTiy3+wuuOnUog2QBHCZWXDRijWQfAkhBj2Uf5UnVaiWwA5vdd82w==
-  dependencies:
-    asynckit "^0.4.0"
-    combined-stream "^1.0.8"
-    es-set-tostringtag "^2.1.0"
-    hasown "^2.0.2"
-    mime-types "^2.1.12"
 
 formdata-polyfill@^4.0.10:
   version "4.0.10"
@@ -4052,7 +3706,7 @@ frac@~1.1.2:
   resolved "https://registry.npmjs.org/frac/-/frac-1.1.2.tgz"
   integrity sha512-w/XBfkibaTl3YDqASwfDUqkna4Z2p9cFSr1aHDt0WoMTECnRfBOv2WArlZILlqgWlmdIlALXGpM2AOhEk5W3IA==
 
-framer-motion@^12.23.25, framer-motion@^12.34.2:
+framer-motion@^12.23.25:
   version "12.34.2"
   resolved "https://registry.npmjs.org/framer-motion/-/framer-motion-12.34.2.tgz"
   integrity sha512-CcnYTzbRybm1/OE8QLXfXI8gR1cx5T4dF3D2kn5IyqsGNeLAKl2iFHb2BzFyXBGqESntDt6rPYl4Jhrb7tdB8g==
@@ -4672,11 +4326,6 @@ is-regexp@^3.1.0:
   resolved "https://registry.npmjs.org/is-regexp/-/is-regexp-3.1.0.tgz"
   integrity sha512-rbku49cWloU5bSMI+zaRaXdQHXnthP6DZ/vLnfdSKyL4zUzuWnomtOEiZZOd+ioQ+avFo/qau3KPTc7Fjy1uPA==
 
-is-retry-allowed@^2.2.0:
-  version "2.2.0"
-  resolved "https://registry.npmjs.org/is-retry-allowed/-/is-retry-allowed-2.2.0.tgz"
-  integrity sha512-XVm7LOeLpTW4jV19QSH38vkswxoLud8sQ57YwJVTPWdiaI9I8keEhGFpBlslyVsgdQy4Opg8QOLb8YRgsyZiQg==
-
 is-set@^2.0.3:
   version "2.0.3"
   resolved "https://registry.npmjs.org/is-set/-/is-set-2.0.3.tgz"
@@ -4930,11 +4579,6 @@ jszip@>=3.0.0:
     readable-stream "~2.3.6"
     setimmediate "^1.0.5"
 
-jwt-decode@^4.0.0:
-  version "4.0.0"
-  resolved "https://registry.npmjs.org/jwt-decode/-/jwt-decode-4.0.0.tgz"
-  integrity sha512-+KJGIyHgkGuIq3IEBNftfhW/LfWhXUIY6OmyVWjliu5KH1y0fw7VQ8YndE2O4qZdMSd9SqbnC8GOcZEy0Om7sA==
-
 keyv@^4.5.4:
   version "4.5.4"
   resolved "https://registry.npmjs.org/keyv/-/keyv-4.5.4.tgz"
@@ -5090,11 +4734,6 @@ locate-path@^6.0.0:
   dependencies:
     p-locate "^5.0.0"
 
-lodash.debounce@^4.0.8:
-  version "4.0.8"
-  resolved "https://registry.npmjs.org/lodash.debounce/-/lodash.debounce-4.0.8.tgz"
-  integrity sha512-FT1yDzDYEoYWhnSGnpE/4Kj1fLZkDFyqRb7fNt6FdYOSxlUWAtp42Eh6Wb0rGIv/m9Bgo7x4GhQbm5Ys4SG5ow==
-
 lodash.merge@^4.6.2:
   version "4.6.2"
   resolved "https://registry.npmjs.org/lodash.merge/-/lodash.merge-4.6.2.tgz"
@@ -5142,11 +4781,6 @@ lru-cache@^5.1.1:
   integrity sha512-KpNARQA3Iwv+jTA0utUVVbrh+Jlrr1Fv0e56GGzAFOXN7dk/FviaDW8LHmK52DlcH4WP2n6gI8vN1aesBFgo9w==
   dependencies:
     yallist "^3.0.2"
-
-lucide-react@^0.544.0:
-  version "0.544.0"
-  resolved "https://registry.npmjs.org/lucide-react/-/lucide-react-0.544.0.tgz"
-  integrity sha512-t5tS44bqd825zAW45UQxpG2CvcC4urOwn2TrwSH8u+MjeE+1NnWl6QqeQ/6NdjMqdOygyiT9p3Ev0p1NJykxjw==
 
 lucide-react@^0.575.0:
   version "0.575.0"
@@ -5656,22 +5290,10 @@ micromatch@^4.0.4, micromatch@^4.0.8:
     braces "^3.0.3"
     picomatch "^2.3.1"
 
-mime-db@1.52.0:
-  version "1.52.0"
-  resolved "https://registry.npmjs.org/mime-db/-/mime-db-1.52.0.tgz"
-  integrity sha512-sPU4uV7dYlvtWJxwwxHD0PuihVNiE7TyAbQ5SWxDCB9mUYvOgroQOwYQQOKPJ8CIbE+1ETVlOoK1UC2nU3gYvg==
-
 mime-db@^1.54.0:
   version "1.54.0"
   resolved "https://registry.npmjs.org/mime-db/-/mime-db-1.54.0.tgz"
   integrity sha512-aU5EJuIN2WDemCcAp2vFBfp/m4EAhWJnUNSSw0ixs7/kXbd6Pg64EmwJkNdFhB8aWt1sH2CTXrLxo/iAGV3oPQ==
-
-mime-types@^2.1.12:
-  version "2.1.35"
-  resolved "https://registry.npmjs.org/mime-types/-/mime-types-2.1.35.tgz"
-  integrity sha512-ZDY+bPm5zTTF+YpCrAU9nK0UgICYPT0QtT1NZWFv4s++TNkcgVaT0g6+4R2uI4MjQjzysHB1zxuWL50hzaeXiw==
-  dependencies:
-    mime-db "1.52.0"
 
 mime-types@^3.0.0, mime-types@^3.0.2:
   version "3.0.2"
@@ -5727,14 +5349,6 @@ motion-utils@^12.29.2:
   version "12.29.2"
   resolved "https://registry.npmjs.org/motion-utils/-/motion-utils-12.29.2.tgz"
   integrity sha512-G3kc34H2cX2gI63RqU+cZq+zWRRPSsNIOjpdl9TN4AQwC4sgwYPl/Q/Obf/d53nOm569T0fYK+tcoSV50BWx8A==
-
-motion@^12.23.12:
-  version "12.34.2"
-  resolved "https://registry.npmjs.org/motion/-/motion-12.34.2.tgz"
-  integrity sha512-QAthwCtW6N0TpZ+bBmBMzdwuftoay2yFV2DT44jRcUQhPbFPdAX+pjzmIUNM3sMYDD5OAraJagRGAKE8q5OsmA==
-  dependencies:
-    framer-motion "^12.34.2"
-    tslib "^2.4.0"
 
 ms@^2.1.1, ms@^2.1.3:
   version "2.1.3"
@@ -6120,11 +5734,6 @@ path-to-regexp@^8.0.0:
   resolved "https://registry.npmjs.org/path-to-regexp/-/path-to-regexp-8.3.0.tgz"
   integrity sha512-7jdwVIRtsP8MYpdXSwOS0YdD0Du+qOoF/AEPIt88PcCFrZCzx41oxku1jD88hZBwbNUIEfpqvuhjFaMAqMTWnA==
 
-phoenix@1.7.21:
-  version "1.7.21"
-  resolved "https://registry.npmjs.org/phoenix/-/phoenix-1.7.21.tgz"
-  integrity sha512-8wOvJ8pQXRxNbyFlMI+wQhK3bvX4Ps3FtUX2+0cV6lkcebe9VTIl+xS60FLAeaPieFg80djor5z/AKofnwqAUw==
-
 picocolors@^1.0.0, picocolors@^1.1.1:
   version "1.1.1"
   resolved "https://registry.npmjs.org/picocolors/-/picocolors-1.1.1.tgz"
@@ -6180,7 +5789,7 @@ postcss@8.4.31:
     picocolors "^1.0.0"
     source-map-js "^1.0.2"
 
-postcss@^8.5.3, postcss@^8.5.6:
+postcss@^8.5.6:
   version "8.5.6"
   resolved "https://registry.npmjs.org/postcss/-/postcss-8.5.6.tgz"
   integrity sha512-3Ybi1tAuwAP9s0r1UQ2J4n5Y0G05bJkpUIO0/bI9MhwmD70S5aTWbXGBwxHrelT+XM1k6dM0pk+SwNkpTRN7Pg==
@@ -6252,11 +5861,6 @@ proxy-addr@^2.0.7:
   dependencies:
     forwarded "0.2.0"
     ipaddr.js "1.9.1"
-
-proxy-from-env@^1.1.0:
-  version "1.1.0"
-  resolved "https://registry.npmjs.org/proxy-from-env/-/proxy-from-env-1.1.0.tgz"
-  integrity sha512-D+zkORCbA9f1tdWRK0RaCR3GPv50cMxcrz4X8k5LTSUD1Dkw47mKJEZQNunItRTkWwgtaUSo1RVFRIG9ZXiFYg==
 
 punycode@^2.1.0, punycode@^2.3.1:
   version "2.3.1"
@@ -7154,14 +6758,6 @@ swr@2.3.4:
     dequal "^2.0.3"
     use-sync-external-store "^1.4.0"
 
-swr@^2.3.3:
-  version "2.4.0"
-  resolved "https://registry.npmjs.org/swr/-/swr-2.4.0.tgz"
-  integrity sha512-sUlC20T8EOt1pHmDiqueUWMmRRX03W7w5YxovWX7VR2KHEPCTMly85x05vpkP5i6Bu4h44ePSMD9Tc+G2MItFw==
-  dependencies:
-    dequal "^2.0.3"
-    use-sync-external-store "^1.6.0"
-
 symbol-tree@^3.2.4:
   version "3.2.4"
   resolved "https://registry.npmjs.org/symbol-tree/-/symbol-tree-3.2.4.tgz"
@@ -7518,11 +7114,6 @@ uri-js@^4.2.2:
   dependencies:
     punycode "^2.1.0"
 
-urlpattern-polyfill@^10.0.0:
-  version "10.1.0"
-  resolved "https://registry.npmjs.org/urlpattern-polyfill/-/urlpattern-polyfill-10.1.0.tgz"
-  integrity sha512-IGjKp/o0NL3Bso1PymYURCJxMPNAf/ILOpendP9f5B6e1rTJgdgiOvgfoT8VxCAdY+Wisb9uhGaJJf3yZ2V9nw==
-
 use-callback-ref@^1.3.3:
   version "1.3.3"
   resolved "https://registry.npmjs.org/use-callback-ref/-/use-callback-ref-1.3.3.tgz"
@@ -7538,7 +7129,7 @@ use-sidecar@^1.1.3:
     detect-node-es "^1.1.0"
     tslib "^2.0.0"
 
-use-sync-external-store@^1.4.0, use-sync-external-store@^1.5.0, use-sync-external-store@^1.6.0:
+use-sync-external-store@^1.4.0, use-sync-external-store@^1.5.0:
   version "1.6.0"
   resolved "https://registry.npmjs.org/use-sync-external-store/-/use-sync-external-store-1.6.0.tgz"
   integrity sha512-Pp6GSwGP/NrPIrxVFAIkOQeyw8lFenOHijQWkUTrDvrF4ALqylP2C/KCkeS9dpUM3KvYRQhna5vt7IL95+ZQ9w==

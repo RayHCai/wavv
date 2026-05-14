@@ -43,3 +43,5 @@ next-env.d.ts
 
 # Markdown files
 *.md
+# clerk configuration (can include secrets)
+/.clerk/

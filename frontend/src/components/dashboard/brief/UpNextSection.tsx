@@ -46,17 +46,17 @@ export function UpNextSection({ meeting }: UpNextSectionProps) {
                         <span className="font-mono text-[32px] sm:text-[40px] font-light leading-none text-gray-900 tracking-tight tabular-nums">
                             {meeting.time}
                         </span>
-                        <span className="block text-[13px] text-gray-500 mt-1">
+                        <span className="block text-body-sm text-gray-500 mt-1">
                             {meeting.duration}
                         </span>
                     </div>
 
                     {/* Details */}
                     <div className="flex-1 min-w-0 sm:pt-1">
-                        <h3 className="text-[15px] sm:text-[17px] font-semibold text-gray-900 mb-1 break-words">
+                        <h3 className="text-body-lg font-semibold text-gray-900 mb-1 break-words">
                             {meeting.title}
                         </h3>
-                        <p className="text-[13px] text-gray-500 mb-4 break-words">
+                        <p className="text-body-sm text-gray-500 mb-4 break-words">
                             {meeting.attendees} &middot; {meeting.platform}
                             {meeting.linkedDocument && (
                                 <>

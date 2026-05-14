@@ -338,13 +338,6 @@ export function AppSidebar() {
         const isActive = pathname?.includes(
             `/projects/${project.slug ?? project.id}`,
         );
-        const createdBy = project.createdBy;
-        const ownerName = createdBy
-            ? [createdBy.firstName, createdBy.lastName]
-                  .filter(Boolean)
-                  .join(' ') || createdBy.email
-            : '';
-
         return (
             <SortableProjectItem
                 key={`tp-${projItem.membershipId}`}
@@ -366,16 +359,9 @@ export function AppSidebar() {
                                 className="flex-1 min-w-0"
                             >
                                 <LayoutList />
-                                <div className="flex flex-col min-w-0">
-                                    <span className="truncate tracking-tight leading-tight">
-                                        {project.name}
-                                    </span>
-                                    {projItem.isShared && ownerName && (
-                                        <span className="text-[10px] text-sidebar-foreground/40 truncate leading-tight">
-                                            {ownerName}
-                                        </span>
-                                    )}
-                                </div>
+                                <span className="truncate tracking-tight">
+                                    {project.name}
+                                </span>
                             </SidebarMenuButton>
                         </div>
                     </SidebarMenuItem>

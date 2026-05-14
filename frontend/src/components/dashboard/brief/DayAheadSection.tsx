@@ -35,7 +35,7 @@ export function DayAheadSection({
         >
             <div className="flex items-baseline justify-between gap-3 mb-4 flex-wrap">
                 <h2 className="text-section text-gray-900">The day ahead</h2>
-                <span className="text-[13px] text-gray-500 shrink-0">
+                <span className="text-body-sm text-gray-500 shrink-0">
                     {totalMeetings} meetings &middot; {totalHours} hours
                 </span>
             </div>
@@ -52,7 +52,7 @@ export function DayAheadSection({
                         )}
                     >
                         {/* Time */}
-                        <span className="font-mono text-[14px] text-gray-500 w-14 shrink-0 tabular-nums">
+                        <span className="font-mono text-body text-gray-500 w-14 shrink-0 tabular-nums">
                             {meeting.time}
                         </span>
 
@@ -66,11 +66,11 @@ export function DayAheadSection({
 
                         {/* Title & attendees */}
                         <div className="flex-1 min-w-0">
-                            <span className="text-[14px] text-gray-900">
+                            <span className="text-body text-gray-900">
                                 {meeting.title}
                             </span>
                             {meeting.attendees && (
-                                <span className="text-[13px] text-gray-400 ml-1">
+                                <span className="text-body-sm text-gray-500 ml-1">
                                     {meeting.attendees}
                                     {meeting.isPast && meeting.endTime && (
                                         <> &middot; ended {meeting.endTime}</>
@@ -80,7 +80,7 @@ export function DayAheadSection({
                         </div>
 
                         {/* Duration */}
-                        <span className="text-[13px] text-gray-400 shrink-0 tabular-nums">
+                        <span className="text-body-sm text-gray-500 shrink-0 tabular-nums">
                             {meeting.duration}
                         </span>
                     </div>
