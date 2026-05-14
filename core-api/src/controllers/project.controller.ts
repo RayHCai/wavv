@@ -100,32 +100,9 @@ export class ProjectController {
      * GET /api/v1/projects/:id
      */
     static async getProject(req: ServiceAuthRequest, res: Response) {
-        if (!req.authContext) {
-            return ResponseUtil.error(
-                res,
-                'Auth context required',
-                401,
-                ErrorCode.UNAUTHORIZED,
-            );
-        }
-
         const { id } = req.params;
-        const { userId } = req.authContext;
 
         try {
-            // Check if user is a member of the project
-            const isMember = await ProjectService.isUserMember(id, userId);
-
-            if (!isMember) {
-                return ResponseUtil.error(
-                    res,
-                    'You do not have permission to view this project',
-                    403,
-                    ErrorCode.FORBIDDEN,
-                );
-            }
-
-            // Get project
             const project = await ProjectService.getProjectById(id);
             if (!requireResource(project, res, 'Project')) return;
 
@@ -133,7 +110,6 @@ export class ProjectController {
         }
         catch (error) {
             return handleControllerError(res, error, 'fetch project', {
-                userId,
                 projectId: id,
             });
         }
