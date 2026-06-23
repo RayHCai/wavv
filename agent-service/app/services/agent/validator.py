@@ -115,12 +115,64 @@ def _validate_citation_markers(output: AgentOutput) -> None:
             )
 
 
-def _coerce_uncertainty_items(instance: Any) -> Any:
-    """Convert plain-string uncertainty_items to UncertaintyItem-compatible dicts.
+# Allowed values for UncertaintyItem.reason (mirrors the Literal in
+# app.schemas.types.UncertaintyItem). Kept here so coercion can fall back to a
+# safe default when the LLM supplies a free-text reason outside this set.
+_ALLOWED_UNCERTAINTY_REASONS = frozenset(
+    {
+        'data_not_found',
+        'conflicting_sources',
+        'unverified_calculation',
+        'statutory_question_unresolved',
+        'low_confidence',
+    }
+)
 
-    The LLM sometimes emits ``uncertainty_items`` as a flat list of strings
-    instead of structured objects.  We normalise them so Pydantic validation
-    doesn't reject an otherwise-valid output.
+# Alternative keys the LLM has been observed to use for the free-text
+# description of an uncertainty (instead of the required "description").
+_DESCRIPTION_ALIAS_KEYS = ('description', 'gap', 'issue', 'note', 'detail', 'text')
+
+
+def _coerce_uncertainty_item_dict(item: dict[str, Any]) -> dict[str, Any]:
+    """Normalise one uncertainty dict to the UncertaintyItem contract.
+
+    The LLM frequently emits items missing the required ``location`` /
+    ``reason`` fields, or puts the explanation under an alias key like
+    ``gap``.  We fill the required fields with safe defaults rather than
+    discard an otherwise-complete agent answer.
+    """
+    fixed = dict(item)
+
+    # description (required str) — fall back to a known alias key.
+    if not isinstance(fixed.get('description'), str) or not fixed.get('description'):
+        for alias in _DESCRIPTION_ALIAS_KEYS:
+            value = fixed.get(alias)
+            if isinstance(value, str) and value:
+                fixed['description'] = value
+                break
+        else:
+            fixed['description'] = ''
+
+    # location (required str) — default to a generic pointer.
+    if not isinstance(fixed.get('location'), str) or not fixed.get('location'):
+        fixed['location'] = 'output_text'
+
+    # reason (required Literal) — coerce anything off-contract to low_confidence.
+    if fixed.get('reason') not in _ALLOWED_UNCERTAINTY_REASONS:
+        fixed['reason'] = 'low_confidence'
+
+    return fixed
+
+
+def _coerce_uncertainty_items(instance: Any) -> Any:
+    """Normalise ``uncertainty_items`` to UncertaintyItem-compatible dicts.
+
+    The LLM sometimes emits ``uncertainty_items`` as a flat list of strings,
+    or as dicts that omit the required ``location`` / ``reason`` fields (or
+    use an alias such as ``gap`` for the description).  We normalise both
+    shapes so Pydantic validation doesn't reject an otherwise-valid output —
+    losing a completed answer over a formatting nitpick is worse than filling
+    the structured fields with safe defaults.
     """
     if not isinstance(instance, dict):
         return instance
@@ -139,12 +191,17 @@ def _coerce_uncertainty_items(instance: Any) -> Any:
                 }
             )
             changed = True
+        elif isinstance(item, dict):
+            fixed = _coerce_uncertainty_item_dict(item)
+            if fixed != item:
+                changed = True
+            coerced.append(fixed)
         else:
             coerced.append(item)
     if changed:
         instance = dict(instance, uncertainty_items=coerced)
         logger.info(
-            'Coerced %d plain-string uncertainty_items to structured dicts',
+            'Coerced %d uncertainty_items to structured dicts',
             sum(1 for i in coerced if isinstance(i, dict) and 'description' in i),
         )
     return instance
