@@ -1,0 +1,16 @@
+# Secrets and local state
+.env
+.env.*
+!.env.example
+!.env.sample
+*.tfstate
+*.tfstate.*
+*.tfvars
+.terraform/
+
+# Dependencies and build output
+node_modules/
+.next/
+dist/
+__pycache__/
+.venv/
