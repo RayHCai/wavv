@@ -1,0 +1,37 @@
+model Project {
+  id          String  @id @default(cuid())
+  name        String
+  slug        String?
+  description String?
+  order           Int     @default(0)
+  isArchived      Boolean @default(false)
+  isLocked        Boolean @default(false)
+  lockedAt        DateTime?
+  nextTaskNumber  Int     @default(1)
+
+  // Organization relation
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  // Created by
+  createdById String
+  createdBy   User @relation("ProjectCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
+
+  // Relations
+  memberships           ProjectMembership[]
+  tasks                 Task[]
+  sections              Section[]
+  customFields          CustomField[]
+  accessLinks           AccessLink[]
+  approvalWorkflowSteps ApprovalWorkflowStep[]
+  guestRequests         GuestRequest[]
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([organizationId, slug])
+  @@index([organizationId])
+  @@index([createdById])
+  @@map("projects")
+}

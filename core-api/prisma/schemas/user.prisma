@@ -1,0 +1,149 @@
+enum OrganizationRole {
+  ADMIN
+  MEMBER
+  GUEST
+}
+
+enum MembershipRole {
+  OWNER
+  MEMBER
+  GUEST
+}
+
+model Organization {
+  id          String  @id @default(cuid())
+  name        String
+  slug        String  @unique
+  active      Boolean @default(true)
+  industry    String?
+  size        String?
+  description String?
+
+  // Branding
+  logoS3Key    String?
+  logoUrl      String?
+  faviconS3Key String?
+  brandColor   String?
+  accentColor  String?
+
+  // Shell limits (null = unlimited)
+  userLimit     Int?
+  documentLimit Int?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  users               User[]
+  projects            Project[]
+  sharepointSites     SelectedSharePointSite[]
+  documents           Document[]
+  serviceJobs         ServiceJob[]
+  accessLinks         AccessLink[]
+  chatConversations   ChatConversation[]
+  actions             Action[]
+  agentTasks          AgentTask[]
+  guestRequests       GuestRequest[]
+  entityAliases       EntityAlias[]
+
+  @@map("organizations")
+}
+
+model User {
+  id        String @id @default(cuid())
+  clerkId   String @unique
+  email     String @unique
+  firstName String @default("")
+  lastName  String @default("")
+
+  deletedAt      DateTime?
+  guestExpiresAt DateTime?
+
+  // Organization relation (required)
+  organizationId   String
+  organization     Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organizationRole OrganizationRole @default(MEMBER)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  documents              Document[]
+  projectMemberships     ProjectMembership[]
+  taskComments           TaskComment[]
+  commentReactions       TaskCommentReaction[]
+  resolvedComments       TaskComment[]          @relation("CommentResolvedBy")
+  chatConversations      ChatConversation[]
+  customFields           CustomField[]
+  createdAccessLinks     AccessLink[]           @relation("AccessLinkCreatedBy")
+  usedAccessLinks        AccessLink[]           @relation("AccessLinkUsedBy")
+  createdProjects        Project[]              @relation("ProjectCreatedBy")
+  createdTasks           Task[]                 @relation("TaskCreatedBy")
+  taskWatchers           TaskWatcher[]
+  createdSections        Section[]              @relation("SectionCreatedBy")
+  approvalActions        ApprovalAction[]
+  actions                Action[]
+  agentTasks             AgentTask[]            @relation("AgentTaskCreatedBy")
+  createdGuestRequests   GuestRequest[]         @relation("GuestRequestCreatedBy")
+  reviewedGuestRequests  GuestRequest[]         @relation("GuestRequestReviewedBy")
+
+  @@index([organizationId])
+  @@index([deletedAt])
+  @@map("users")
+}
+
+
+model ProjectMembership {
+  id        String         @id @default(cuid())
+  role      MembershipRole
+  order     Int            @default(0)
+  userId    String
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projectId String
+  project   Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdAt DateTime       @default(now())
+
+  @@unique([userId, projectId])
+  @@index([projectId])
+  @@index([userId])
+  @@map("project_memberships")
+}
+
+enum AccessLinkType {
+  GUEST
+  MEMBER
+}
+
+model AccessLink {
+  id   String         @id @default(cuid())
+  type AccessLinkType
+
+  email     String
+  firstName String?
+  lastName  String?
+
+  deletedAt DateTime?
+
+  createdAt  DateTime  @default(now())
+  accessedAt DateTime?
+  expiresAt  DateTime
+
+  // Relations
+  createdById String?
+  createdBy   User?   @relation("AccessLinkCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
+
+  usedById String?
+  usedBy   User?   @relation("AccessLinkUsedBy", fields: [usedById], references: [id], onDelete: SetNull)
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  projectId String?
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([createdById])
+  @@index([projectId])
+  @@index([organizationId])
+  @@index([email])
+  @@map("access_links")
+}

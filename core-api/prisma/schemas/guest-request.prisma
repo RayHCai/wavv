@@ -1,0 +1,42 @@
+enum GuestRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model GuestRequest {
+  id        String             @id @default(cuid())
+  email     String
+  firstName String?
+  lastName  String?
+  status    GuestRequestStatus @default(PENDING)
+  note      String?
+
+  // When guest access should expire (default 3 months from approval)
+  expiresAt DateTime?
+
+  // Which project they're requesting access to
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  // Organization
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  // Who submitted the request
+  requestedById String
+  requestedBy   User @relation("GuestRequestCreatedBy", fields: [requestedById], references: [id], onDelete: Cascade)
+
+  // Who approved/rejected
+  reviewedById String?
+  reviewedBy   User?    @relation("GuestRequestReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt   DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([organizationId])
+  @@index([projectId])
+  @@index([status])
+  @@map("guest_requests")
+}

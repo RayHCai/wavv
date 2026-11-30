@@ -1,0 +1,13 @@
+model IdempotencyToken {
+  id            String   @id @default(cuid())
+  token         String   @unique
+  operationType String // 'process_document', 'embed_document', etc.
+  resourceId    String // documentId, jobId, etc.
+  result        Json? // Store the result of the operation
+  expiresAt     DateTime
+  createdAt     DateTime @default(now())
+
+  @@index([token, operationType])
+  @@index([expiresAt]) // For cleanup
+  @@map("idempotency_tokens")
+}

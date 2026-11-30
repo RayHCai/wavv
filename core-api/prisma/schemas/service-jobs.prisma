@@ -1,0 +1,65 @@
+model ServiceJob {
+  id String @id @default(cuid())
+
+  // Job metadata
+  jobName     String
+  description String
+  status      ServiceJobStatus @default(PENDING)
+  triggeredBy String // User ID or system identifier
+
+  // Document status phase this job manages
+  documentStatusPhase DocumentStatusPhase?
+
+  // Hierarchy
+  parentJobId String?
+  parentJob   ServiceJob?  @relation("JobHierarchy", fields: [parentJobId], references: [id], onDelete: Cascade)
+  childJobs   ServiceJob[] @relation("JobHierarchy")
+
+  // Organization relation (optional — null for WAVV-owned jobs)
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  // Document relation (nullable - for child jobs)
+  documentId String?
+  document   Document? @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  // SharePoint Site relation (optional - for parent jobs)
+  sharepointSiteId String?
+  sharepointSite   SelectedSharePointSite? @relation(fields: [sharepointSiteId], references: [id], onDelete: SetNull)
+
+  // Error tracking fields (moved from Document)
+  failureReason  String?
+  failureMessage String?
+  failureDetails Json?
+  failedAt       DateTime?
+
+  // Optimistic locking version field
+  version Int @default(1)
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([organizationId])
+  @@index([parentJobId])
+  @@index([documentId])
+  @@index([sharepointSiteId])
+  @@index([status])
+  @@index([createdAt])
+  @@index([documentStatusPhase])
+  @@index([organizationId, status])
+  @@map("service_jobs")
+}
+
+enum ServiceJobStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+}
+
+enum DocumentStatusPhase {
+  UPLOADING
+  PROCESSING
+  EMBEDDING
+}

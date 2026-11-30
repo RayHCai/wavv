@@ -1,0 +1,81 @@
+// Chat persistence — minimal shape wrapping AgentTask.
+//
+// A ChatConversation is the parent thread. Each turn in the thread IS an
+// AgentTask — the user's prompt lives on AgentTask.prompt, the assistant
+// response lives on AgentTaskResponse.output, and citations are their own
+// relational rows keyed by agentTaskId + conversationId (so "give me all
+// citations in conversation X" and "which messages cite document Y" are
+// both cheap indexed queries).
+//
+// There is no separate ChatMessage model — AgentTask plays that role.
+
+model ChatConversation {
+  id    String  @id @default(cuid())
+  title String?
+
+  createdById String
+  createdBy   User   @relation(fields: [createdById], references: [id], onDelete: Cascade)
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  // Each turn in the conversation is an AgentTask.
+  agentTasks AgentTask[]
+
+  // Citations across all turns in this conversation. Denormalized from
+  // Citation.agentTask.conversationId so the "all citations in
+  // conversation X" query is a single indexed lookup.
+  citations Citation[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([createdById])
+  @@index([organizationId])
+  @@map("chat_conversations")
+}
+
+model Citation {
+  id String @id @default(cuid())
+
+  // The agent task that produced this citation (i.e. the turn whose
+  // response cites this chunk). Cascade delete keeps the table clean.
+  agentTaskId String
+  agentTask   AgentTask @relation(fields: [agentTaskId], references: [id], onDelete: Cascade)
+
+  // Denormalized conversation FK. Mirrors agentTask.conversationId so we
+  // can filter citations by conversation without a join. Kept in sync at
+  // write time (agent callback).
+  conversationId String
+  conversation   ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  // The retrieved chunk identity. chunkId is the primary key from the
+  // worker's RAG store; documentId / documentName / pageNumber are
+  // denormalized snapshots so a citation renders without a join.
+  chunkId      String
+  documentId   String?
+  documentName String?
+  pageNumber   Int?
+
+  // Original crawled URL — populated for crawler-sourced documents by
+  // looking up UrlRegistry.url via contentDocumentId at persist time.
+  sourceUrl String?
+
+  // Snippet shown on hover + relevance score from the reranker.
+  snippet String?
+  score   Float?
+
+  // Flexible bucket for render-only fields the agent emits that don't
+  // warrant a column of their own — bounding boxes for PDF highlights,
+  // section headers, jurisdictions, etc. The agent runtime owns the
+  // shape; we just round-trip it.
+  metadata Json?
+
+  createdAt DateTime @default(now())
+
+  @@index([agentTaskId])
+  @@index([conversationId])
+  @@index([documentId])
+  @@index([chunkId])
+  @@map("citations")
+}

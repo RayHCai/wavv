@@ -1,0 +1,65 @@
+enum ApprovalStatus {
+  IN_PREPARATION
+  IN_REVIEW
+  COMPLETED
+}
+
+enum WorkflowStepType {
+  PREPARER
+  REVIEWER
+}
+
+enum ApprovalActionType {
+  SUBMITTED
+  APPROVED
+  REJECTED
+}
+
+model ApprovalWorkflowStep {
+  id    String           @id @default(cuid())
+  type  WorkflowStepType
+  order Int
+
+  // Points to a USER-type CustomField
+  customFieldId String
+  customField   CustomField @relation(fields: [customFieldId], references: [id], onDelete: Cascade)
+
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  // Audit trail
+  actions ApprovalAction[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([projectId, type, order])
+  @@unique([projectId, customFieldId])
+  @@index([projectId])
+  @@map("approval_workflow_steps")
+}
+
+model ApprovalAction {
+  id      String             @id @default(cuid())
+  action  ApprovalActionType
+  comment String?
+
+  // Which task
+  taskId String
+  task   Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  // Which workflow step (null for SUBMITTED by preparer)
+  stepId String?
+  step   ApprovalWorkflowStep? @relation(fields: [stepId], references: [id], onDelete: Cascade)
+
+  // Who took the action
+  userId String
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([taskId])
+  @@index([stepId])
+  @@index([userId])
+  @@map("approval_actions")
+}

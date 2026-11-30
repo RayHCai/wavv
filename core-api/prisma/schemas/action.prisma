@@ -1,0 +1,51 @@
+enum ActionType {
+  CREATED
+  UPDATED
+  DELETED
+  ARCHIVED
+  RESOLVED
+  MEMBER_ADDED
+  MEMBER_REMOVED
+  MEMBER_ROLE_CHANGED
+  PROJECT_LOCKED
+  PROJECT_UNLOCKED
+}
+
+enum ActionEntityType {
+  TASK
+  PROJECT
+  WORKSPACE
+  COMMENT
+  CUSTOM_FIELD
+  ORGANIZATION
+}
+
+model Action {
+  id         String           @id @default(cuid())
+  type       ActionType
+  entityType ActionEntityType
+  entityId   String
+
+  // JSON: { fieldName: { from: oldValue, to: newValue } }
+  changes    Json
+
+  // Who made the change (null for system/WAVV actions)
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Human-readable label when userId is null (e.g. "WAVV")
+  actorLabel String?
+
+  // Organization scoping for activity feeds
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  // Immutable audit record
+  createdAt DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([userId])
+  @@index([organizationId, createdAt])
+  @@index([createdAt])
+  @@map("actions")
+}

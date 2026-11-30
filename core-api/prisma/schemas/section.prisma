@@ -1,0 +1,25 @@
+model Section {
+  id    String  @id @default(cuid())
+  name  String
+  order Int     @default(0)
+  color String?
+
+  // Project relation
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  // Created by
+  createdById String
+  createdBy   User @relation("SectionCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
+
+  // Tasks in this section
+  tasks Task[]
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([projectId])
+  @@index([projectId, order])
+  @@map("sections")
+}

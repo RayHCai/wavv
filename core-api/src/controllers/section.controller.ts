@@ -1,0 +1,75 @@
+import { Response } from 'express';
+import { ServiceAuthRequest, ErrorCode } from '@/types';
+import { SectionService } from '@/services/section.service';
+import { ResponseUtil } from '@/utils/response';
+import { requireUser, requireResource } from '@/utils/controller-helpers';
+
+export class SectionController {
+    /**
+     * GET /api/v1/projects/:projectId/sections
+     */
+    static async getSections(req: ServiceAuthRequest, res: Response) {
+        const { projectId } = req.params;
+        const sections = await SectionService.getSectionsByProject(projectId);
+        return ResponseUtil.success(res, sections);
+    }
+
+    /**
+     * POST /api/v1/projects/:projectId/sections
+     */
+    static async createSection(req: ServiceAuthRequest, res: Response) {
+        const { projectId } = req.params;
+        const { name } = req.body;
+
+        if (!name) {
+            return ResponseUtil.error(
+                res,
+                'Section name is required',
+                400,
+                ErrorCode.VALIDATION_ERROR,
+            );
+        }
+
+        const user = await requireUser(req, res);
+        if (!user) return;
+
+        const section = await SectionService.createSection({
+            name,
+            projectId,
+            createdById: user.id,
+        });
+
+        return ResponseUtil.success(res, section, 201);
+    }
+
+    /**
+     * PATCH /api/v1/projects/:projectId/sections/:sectionId
+     */
+    static async updateSection(req: ServiceAuthRequest, res: Response) {
+        const { sectionId } = req.params;
+        const { name, order, color } = req.body;
+
+        const existing = await SectionService.getSectionById(sectionId);
+        if (!requireResource(existing, res, 'Section')) return;
+
+        const section = await SectionService.updateSection(sectionId, {
+            name,
+            order,
+            color,
+        });
+        return ResponseUtil.success(res, section);
+    }
+
+    /**
+     * DELETE /api/v1/projects/:projectId/sections/:sectionId
+     */
+    static async deleteSection(req: ServiceAuthRequest, res: Response) {
+        const { sectionId } = req.params;
+
+        const existing = await SectionService.getSectionById(sectionId);
+        if (!requireResource(existing, res, 'Section')) return;
+
+        await SectionService.deleteSection(sectionId);
+        return ResponseUtil.success(res, { deleted: true });
+    }
+}

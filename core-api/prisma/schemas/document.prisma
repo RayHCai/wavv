@@ -1,0 +1,152 @@
+enum DocumentStatus {
+  UPLOADING
+  PROCESSING
+  EMBEDDING
+  READY
+  FAILED
+  DELETING
+  DELETED
+}
+
+enum DocumentSource {
+  SHAREPOINT
+  TAX_LIBRARY
+  USER_UPLOAD
+  WAVV
+  AGENT
+}
+
+enum DocumentOwnerType {
+  USER // createdById must be set
+  WAVV // admin/system-owned document; createdById is null
+}
+
+model Document {
+  id String @id @default(cuid())
+
+  // File metadata
+  filename     String
+  originalName String
+  filesize     BigInt
+  mimeType     String
+  fileHash     String
+
+  // S3 storage information (optional - documents can be from SharePoint)
+  s3Key String? @unique
+
+  // Organization (optional — null for WAVV-owned documents)
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  createdById String?
+  createdBy   User?   @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  // Owner type: USER (createdById set) or WAVV (admin/system-owned, createdById null)
+  ownerType DocumentOwnerType @default(USER)
+
+  // Versioning
+  version           Int       @default(1)
+  versionGroupId    String // shared across all versions of the same logical document
+  previousVersionId String?   @unique
+  previousVersion   Document? @relation("DocumentVersionHistory", fields: [previousVersionId], references: [id], onDelete: SetNull)
+  nextVersion       Document? @relation("DocumentVersionHistory")
+
+  // Optional SharePoint site relation
+  sharepointSiteId String?
+  sharepointSite   SelectedSharePointSite? @relation(fields: [sharepointSiteId], references: [id], onDelete: SetNull)
+
+  // Document source
+  source DocumentSource
+
+  // Document lifecycle status
+  status DocumentStatus @default(UPLOADING)
+
+  // Failure tracking
+  failureReason  String?
+  failureMessage String?
+  failureDetails Json?
+
+  // Retry tracking
+  retryCount Int @default(0)
+
+  // S3 key for the processed OCR document (JSON file)
+  ocrS3Key String?
+
+  // Additional metadata (flexible JSON field)
+  metadata Json?
+
+  // Task relations
+  linkedToTasks Task[] @relation("TaskLinkedFiles")
+
+  // TaskComment relations
+  linkedToComments TaskComment[] @relation("TaskCommentLinkedFiles")
+
+  // ServiceJob relations
+  serviceJobs ServiceJob[]
+
+  // EntityAlias relations
+  entityAliases EntityAlias[]
+
+  // Agent task that produced this document (at most one document per task)
+  agentTaskId String?    @unique
+  agentTask   AgentTask? @relation("AgentTaskOutputDocument", fields: [agentTaskId], references: [id], onDelete: SetNull)
+
+  // Timestamps
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@unique([versionGroupId, version])
+  @@index([source])
+  @@index([status])
+  @@index([status, organizationId])
+  @@index([deletedAt])
+  @@index([createdById])
+  @@index([organizationId])
+  @@index([createdAt])
+  @@index([sharepointSiteId])
+  @@index([versionGroupId])
+  @@index([ownerType])
+  @@index([organizationId, fileHash])
+  @@index([agentTaskId])
+  @@map("documents")
+}
+
+model SelectedSharePointSite {
+  id             String @id @default(cuid())
+  organizationId String
+  siteId         String @unique
+  siteName       String
+  webUrl         String
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  documents    Document[]
+  serviceJobs  ServiceJob[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([organizationId, siteId])
+  @@index([organizationId])
+  @@map("selected_sharepoint_sites")
+}
+
+model EntityAlias {
+  id             String    @id @default(cuid())
+  entityId       String
+  alias          String
+  documentId     String
+  organizationId String
+  aliasType      String
+  confidence     Float
+  createdAt      DateTime  @default(now())
+
+  document     Document     @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([alias, organizationId, aliasType])
+  @@index([entityId])
+  @@index([organizationId])
+  @@index([entityId, organizationId])
+  @@map("entity_aliases")
+}

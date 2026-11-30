@@ -1,0 +1,142 @@
+enum AgentTaskStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+  INTERRUPTED
+}
+
+/// Types of streaming events emitted during an agent task's lifetime.
+/// Matches the `event` names the agent runtime / server broadcast via
+/// `POST /agent-tasks/:id/stream-events`. Persisted as rows in
+/// `agent_task_events` so clients can resume an SSE stream after a
+/// disconnect and so an interrupted run can be continued in a fresh
+/// AgentTask seeded with the prior event log.
+enum AgentTaskEventType {
+  THINKING
+  REASONING
+  CONTENT_DELTA
+  TOOL_USE
+  TOOL_RESULT
+  HIL_REQUEST
+  HIL_RESPONSE
+  DONE
+  ERROR
+  INTERRUPTED
+}
+
+model AgentTask {
+  id String @id @default(cuid())
+
+  // The prompt/question the user submitted
+  prompt String
+
+  // Flexible context (document IDs, task IDs, project IDs, etc.)
+  context Json @default("{}")
+
+  // Status tracking
+  status AgentTaskStatus @default(PENDING)
+
+  // Scoped auth token for the agent to call back
+  scopedToken String @unique
+
+  // Created by (user relation)
+  createdById String
+  createdBy   User @relation("AgentTaskCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
+
+  // Organization scope
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  // Response (one-to-one optional)
+  response AgentTaskResponse?
+
+  // Optional parent conversation. Agent tasks created from the chat panel
+  // belong to a conversation; ad-hoc agent tasks (MCP, internal scripts)
+  // leave this null. The AgentTask row itself plays the role of a chat
+  // message — prompt + response + citations all live on/under it.
+  conversationId String?
+  conversation   ChatConversation? @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  // Citations produced while answering this turn. Empty for non-RAG or
+  // non-chat tasks.
+  citations Citation[]
+
+  // Append-only log of streaming events emitted while this task ran.
+  // Populated by the agent runtime (content_delta, tool_use, etc.) and
+  // by server-side flows (HIL request/response, interrupt marker).
+  events AgentTaskEvent[]
+
+  // Output document produced by this agent run (at most one)
+  outputDocument Document? @relation("AgentTaskOutputDocument")
+
+  // When this task is a continuation of a previously-interrupted run,
+  // previousTaskId points to the interrupted parent. The caller decides
+  // how much of the prior event log to stuff into prompt/context when
+  // creating the continuation — core-api just stores the link.
+  previousTaskId String?
+  previousTask   AgentTask?  @relation("AgentTaskContinuation", fields: [previousTaskId], references: [id], onDelete: SetNull)
+  continuations  AgentTask[] @relation("AgentTaskContinuation")
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([organizationId])
+  @@index([createdById])
+  @@index([status])
+  @@index([conversationId])
+  @@index([previousTaskId])
+  @@map("agent_tasks")
+}
+
+/// A single streaming event persisted for replay + continuation.
+///
+/// Writes are single-writer per task (the agent runtime is single-threaded
+/// per run, and server-originated events are all funneled through
+/// `AgentTaskEventService.append`). `sequence` is computed at insert time
+/// as max+1 under a transaction; the unique constraint guards against the
+/// rare race.
+///
+/// `eventId` is a client-generated UUID. Agent runtime POSTs include it so
+/// a retried push is deduplicated. Server-originated events generate a
+/// fresh UUID at write time.
+model AgentTaskEvent {
+  id String @id @default(cuid())
+
+  agentTaskId String
+  agentTask   AgentTask @relation(fields: [agentTaskId], references: [id], onDelete: Cascade)
+
+  eventId  String
+  sequence Int
+
+  type AgentTaskEventType
+  data Json
+
+  createdAt DateTime @default(now())
+
+  @@unique([agentTaskId, eventId])
+  @@unique([agentTaskId, sequence])
+  @@index([agentTaskId, sequence])
+  @@map("agent_task_events")
+}
+
+model AgentTaskResponse {
+  id String @id @default(cuid())
+
+  // Link to parent agent task (one-to-one)
+  agentTaskId String    @unique
+  agentTask   AgentTask @relation(fields: [agentTaskId], references: [id], onDelete: Cascade)
+
+  // Reasoning steps from the agent (JSON array/dict)
+  reasoningSteps Json?
+
+  // Final output text
+  output String
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("agent_task_responses")
+}

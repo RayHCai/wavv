@@ -1,0 +1,535 @@
+import { Response } from 'express';
+
+import { OrganizationService } from '@/services/organization.service';
+import { ResponseUtil } from '@/utils/response';
+import {
+    ServiceAuthRequest,
+    ActorContext,
+    wavvActor,
+    ErrorCode,
+} from '@/types';
+import {
+    requireUser,
+    handleControllerError,
+    parsePagination,
+    validateMembershipRole,
+} from '@/utils/controller-helpers';
+
+export class OrganizationController {
+    /**
+     * Create a new organization
+     * POST /api/v1/organizations
+     */
+    static async createOrganization(req: ServiceAuthRequest, res: Response) {
+        try {
+            const { name } = req.body;
+
+            if (!name || typeof name !== 'string' || name.trim() === '') {
+                return ResponseUtil.error(
+                    res,
+                    'Organization name is required',
+                    400,
+                    ErrorCode.VALIDATION_ERROR,
+                );
+            }
+
+            const user = await requireUser(req, res);
+            if (!user) return;
+
+            const organization = await OrganizationService.createOrganization({
+                name: name.trim(),
+                userId: user.id,
+            });
+
+            return ResponseUtil.success(res, organization, 201);
+        }
+        catch (error) {
+            return handleControllerError(res, error, 'create organization');
+        }
+    }
+
+    /**
+     * Get an organization by ID
+     * GET /api/v1/organizations/:id
+     */
+    static async getOrganization(req: ServiceAuthRequest, res: Response) {
+        try {
+            const { id } = req.params;
+
+            if (!id) {
+                return ResponseUtil.error(
+                    res,
+                    'Organization ID is required',
+                    400,
+                    ErrorCode.VALIDATION_ERROR,
+                );
+            }
+
+            const organization =
+                await OrganizationService.getOrganizationById(id);
+
+            if (!organization) {
+                return ResponseUtil.error(
+                    res,
+                    'Organization not found',
+                    404,
+                    ErrorCode.ORGANIZATION_NOT_FOUND,
+                );
+            }
+
+            return ResponseUtil.success(res, organization);
+        }
+        catch (error) {
+            return handleControllerError(res, error, 'get organization');
+        }
+    }
+
+    /**
+     * Update organization details (industry, size, description)
+     * PATCH /api/v1/organizations/:id/details
+     */
+    static async updateDetails(req: ServiceAuthRequest, res: Response) {
+        try {
+            const { id } = req.params;
+            const { industry, size, description } = req.body;
+
+            if (!id) {
+                return ResponseUtil.error(
+                    res,
+                    'Organization ID is required',
+                    400,
+                    ErrorCode.VALIDATION_ERROR,
+                );
+            }
+
+            const user = await requireUser(req, res);
+            if (!user) return;
+
+            const organization =
+                await OrganizationService.updateOrganizationDetails(
+                    id,
+                    {
+                        industry,
+                        size,
+                        description,
+                    },
+                    { userId: user.id, organizationId: id },
+                );
+
+            return ResponseUtil.success(res, organization);
+        }
+        catch (error) {
+            return handleControllerError(
+                res,
+                error,
+                'update organization details',
+            );
+        }
+    }
+
+    /**
+     * Rename an organization
+     * PATCH /api/v1/organizations/:id
+     */
+    static async renameOrganization(req: ServiceAuthRequest, res: Response) {
+        try {
+            const { id } = req.params;
+            const { name } = req.body;
+
+            if (!id) {
+                return ResponseUtil.error(
+                    res,
+                    'Organization ID is required',
+                    400,
+                    ErrorCode.VALIDATION_ERROR,
+                );
+            }
+
+            if (!name || typeof name !== 'string' || name.trim() === '') {
+                return ResponseUtil.error(
+                    res,
+                    'Organization name is required',
+                    400,
+                    ErrorCode.VALIDATION_ERROR,
+                );
+            }
+
+            let actor: ActorContext;
+            if (req.isAdminDashboard) {
+                actor = wavvActor(id);
+            }
+            else {
+                const user = await requireUser(req, res);
+                if (!user) return;
+                actor = { userId: user.id, organizationId: id };
+            }
+
+            const organization = await OrganizationService.renameOrganization(
+                id,
+                { name: name.trim() },
+                actor,
+            );
+
+            return ResponseUtil.success(res, organization);
+        }
+        catch (error) {
+            return handleControllerError(res, error, 'rename organization');
+        }
+    }
+
+    /**
+     * Delete an organization (marks all users as inactive)
+     * DELETE /api/v1/organizations/:id
+     */
+    static async deleteOrganization(req: ServiceAuthRequest, res: Response) {
+        try {
+            const { id } = req.params;
+
+            if (!id) {
+                return ResponseUtil.error(
+                    res,
+                    'Organization ID is required',
+                    400,
+                    ErrorCode.VALIDATION_ERROR,
+                );
+            }
+
+            const result = await OrganizationService.deleteOrganization(id);
+
+            return ResponseUtil.success(res, result);
+        }
+        catch (error) {
+            return handleControllerError(res, error, 'delete organization');
+        }
+    }
+
+    /**
+     * Get all members of an organization.
+     * GET /api/v1/organizations/:id/members
+     *
+     * When ?page is provided, returns a paginated envelope
+     * `{ items, total, page, limit, totalPages }`.
+     * Without ?page, returns a flat `User[]` array (backward-compat).
+     */
+    static async getMembers(req: ServiceAuthRequest, res: Response) {
+        try {
+            const { id } = req.params;
+
+            if (!id) {
+                return ResponseUtil.error(
+                    res,
+                    'Organization ID is required',
+                    400,
+                    ErrorCode.VALIDATION_ERROR,
+                );
+            }
+
+            // Paginated path — activated when ?page is present
+            if (req.query.page !== undefined) {
+                const { page, limit, skip } = parsePagination(req);
+                const search = (req.query.search as string) || undefined;
+                const role = (req.query.role as string) || undefined;
+
+                const { members, total } =
+                    await OrganizationService.getOrganizationMembersPaginated(
+                        id,
+                        { skip, take: limit, search, role },
+                    );
+
+                return ResponseUtil.success(res, {
+                    items: members,
+                    total,
+                    page,
+                    limit,
+                    totalPages: Math.ceil(total / limit),
+                });
+            }
+
+            // Flat array (backward-compat for MemberPickerDialog, etc.)
+            const members =
+                await OrganizationService.getOrganizationMembers(id);
+
+            return ResponseUtil.success(res, members);
+        }
+        catch (error) {
+            return handleControllerError(
+                res,
+                error,
+                'get organization members',
+            );
+        }
+    }
+
+    /**
+     * Remove a user from an organization (marks user as inactive)
+     * DELETE /api/v1/organizations/:id/users/:userId
+     */
+    static async removeUser(req: ServiceAuthRequest, res: Response) {
+        try {
+            const { id, userId } = req.params;
+
+            if (!id || !userId) {
+                return ResponseUtil.error(
+                    res,
+                    'Organization ID and User ID are required',
+                    400,
+                    ErrorCode.VALIDATION_ERROR,
+                );
+            }
+
+            let actor: ActorContext;
+            if (req.isAdminDashboard) {
+                actor = wavvActor(id);
+            }
+            else {
+                const actorUser = await requireUser(req, res);
+                if (!actorUser) return;
+                actor = { userId: actorUser.id, organizationId: id };
+            }
+
+            const user = await OrganizationService.removeUserFromOrganization(
+                id,
+                userId,
+                actor,
+            );
+
+            return ResponseUtil.success(res, user);
+        }
+        catch (error) {
+            if (
+                error instanceof Error &&
+                error.message.includes('not found or does not belong')
+            ) {
+                return ResponseUtil.error(
+                    res,
+                    error.message,
+                    404,
+                    ErrorCode.NOT_FOUND,
+                );
+            }
+
+            return handleControllerError(
+                res,
+                error,
+                'remove user from organization',
+            );
+        }
+    }
+
+    /**
+     * Update shell limits for an organization
+     * PATCH /api/v1/organizations/:id/limits
+     */
+    static async updateLimits(req: ServiceAuthRequest, res: Response) {
+        try {
+            const { id } = req.params;
+            const { userLimit, documentLimit } = req.body;
+
+            if (!id) {
+                return ResponseUtil.error(
+                    res,
+                    'Organization ID is required',
+                    400,
+                    ErrorCode.VALIDATION_ERROR,
+                );
+            }
+
+            const organization = await OrganizationService.updateLimits(id, {
+                userLimit:
+                    userLimit === '' || userLimit === undefined
+                        ? null
+                        : Number(userLimit),
+                documentLimit:
+                    documentLimit === '' || documentLimit === undefined
+                        ? null
+                        : Number(documentLimit),
+            });
+
+            return ResponseUtil.success(res, organization);
+        }
+        catch (error) {
+            return handleControllerError(res, error, 'update limits');
+        }
+    }
+
+    // ─── Branding ────────────────────────────────────────────────
+
+    /**
+     * Get organization branding
+     * GET /api/v1/organizations/:organizationId/branding
+     */
+    static async getBranding(req: ServiceAuthRequest, res: Response) {
+        try {
+            const { organizationId } = req.params;
+
+            if (!organizationId) {
+                return ResponseUtil.error(
+                    res,
+                    'Organization ID is required',
+                    400,
+                    ErrorCode.VALIDATION_ERROR,
+                );
+            }
+
+            const branding =
+                await OrganizationService.getBranding(organizationId);
+
+            return ResponseUtil.success(res, branding);
+        }
+        catch (error) {
+            return handleControllerError(res, error, 'get branding');
+        }
+    }
+
+    /**
+     * Update organization branding (colors)
+     * PATCH /api/v1/organizations/:organizationId/branding
+     */
+    static async updateBranding(req: ServiceAuthRequest, res: Response) {
+        try {
+            const { organizationId } = req.params;
+            const { brandColor, accentColor } = req.body;
+
+            if (!organizationId) {
+                return ResponseUtil.error(
+                    res,
+                    'Organization ID is required',
+                    400,
+                    ErrorCode.VALIDATION_ERROR,
+                );
+            }
+
+            const user = await requireUser(req, res);
+            if (!user) return;
+
+            const branding = await OrganizationService.updateBranding(
+                organizationId,
+                { brandColor, accentColor },
+                { userId: user.id, organizationId },
+            );
+
+            return ResponseUtil.success(res, branding);
+        }
+        catch (error) {
+            return handleControllerError(res, error, 'update branding');
+        }
+    }
+
+    /**
+     * Get a signed upload URL for the organization logo
+     * POST /api/v1/organizations/:organizationId/branding/logo-upload-url
+     */
+    static async getLogoUploadUrl(req: ServiceAuthRequest, res: Response) {
+        try {
+            const { organizationId } = req.params;
+            const { contentType } = req.body;
+
+            if (!organizationId) {
+                return ResponseUtil.error(
+                    res,
+                    'Organization ID is required',
+                    400,
+                    ErrorCode.VALIDATION_ERROR,
+                );
+            }
+
+            if (
+                !contentType ||
+                typeof contentType !== 'string' ||
+                !contentType.startsWith('image/')
+            ) {
+                return ResponseUtil.error(
+                    res,
+                    'A valid image content type is required (e.g. image/png)',
+                    400,
+                    ErrorCode.VALIDATION_ERROR,
+                );
+            }
+
+            const result = await OrganizationService.getLogoUploadUrl(
+                organizationId,
+                contentType,
+            );
+
+            return ResponseUtil.success(res, result);
+        }
+        catch (error) {
+            return handleControllerError(res, error, 'get logo upload URL');
+        }
+    }
+
+    /**
+     * Delete the organization logo
+     * DELETE /api/v1/organizations/:organizationId/branding/logo
+     */
+    static async deleteLogo(req: ServiceAuthRequest, res: Response) {
+        try {
+            const { organizationId } = req.params;
+
+            if (!organizationId) {
+                return ResponseUtil.error(
+                    res,
+                    'Organization ID is required',
+                    400,
+                    ErrorCode.VALIDATION_ERROR,
+                );
+            }
+
+            const user = await requireUser(req, res);
+            if (!user) return;
+
+            const result = await OrganizationService.deleteLogo(
+                organizationId,
+                { userId: user.id, organizationId },
+            );
+
+            return ResponseUtil.success(res, result);
+        }
+        catch (error) {
+            return handleControllerError(res, error, 'delete logo');
+        }
+    }
+
+    static async updateMemberRole(req: ServiceAuthRequest, res: Response) {
+        try {
+            const { id, userId } = req.params;
+            const { role } = req.body;
+
+            if (!id || !userId) {
+                return ResponseUtil.error(
+                    res,
+                    'Organization ID and User ID are required',
+                    400,
+                    ErrorCode.VALIDATION_ERROR,
+                );
+            }
+
+            if (
+                !validateMembershipRole(role, res, ['ADMIN', 'MEMBER', 'GUEST'])
+            )
+                return;
+
+            let actor: ActorContext;
+            if (req.isAdminDashboard) {
+                actor = wavvActor(id);
+            }
+            else {
+                const actorUser = await requireUser(req, res);
+                if (!actorUser) return;
+                actor = { userId: actorUser.id, organizationId: id };
+            }
+
+            const result = await OrganizationService.updateMemberRole(
+                id,
+                userId,
+                role,
+                actor,
+            );
+
+            return ResponseUtil.success(res, result);
+        }
+        catch (error) {
+            return handleControllerError(res, error, 'update member role');
+        }
+    }
+}

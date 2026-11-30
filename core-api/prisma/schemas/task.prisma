@@ -1,0 +1,201 @@
+model Task {
+  id          String  @id @default(cuid())
+  name        String
+  slug        String?
+  description String?
+
+  // Section relation (optional)
+  sectionId String?
+  section   Section? @relation(fields: [sectionId], references: [id], onDelete: SetNull)
+
+  // Auto-incremented task number per project (e.g. WAV-001)
+  taskNumber Int?
+
+  // Order within section (or project if no section)
+  order Int @default(0)
+
+  // Project relation
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  // Created by
+  createdById String
+  createdBy   User @relation("TaskCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
+
+  // Linked files relation (many-to-many)
+  linkedFiles Document[] @relation("TaskLinkedFiles")
+
+  // Comments relation
+  comments TaskComment[]
+
+  // Custom field values relation
+  customFieldValues CustomFieldValue[]
+
+  // Approval workflow fields
+  approvalStatus   ApprovalStatus?
+  currentStepIndex Int             @default(0)
+
+  // Approval actions audit trail
+  approvalActions ApprovalAction[]
+
+  // Watchers
+  watchers TaskWatcher[]
+
+  // Timestamps
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  dueAt     DateTime?
+
+  @@unique([projectId, slug])
+  @@index([projectId])
+  @@index([sectionId])
+  @@index([createdById])
+  @@index([dueAt])
+  @@index([approvalStatus])
+  @@index([projectId, order])
+  @@map("tasks")
+}
+
+model TaskComment {
+  id String @id @default(cuid())
+
+  // Parent task relation
+  parentTaskId String
+  parentTask   Task   @relation(fields: [parentTaskId], references: [id], onDelete: Cascade)
+
+  // Parent comment relation (for threaded comments)
+  parentCommentId String?
+  parentComment   TaskComment?  @relation("CommentReplies", fields: [parentCommentId], references: [id], onDelete: Cascade)
+  replies         TaskComment[] @relation("CommentReplies")
+
+  // Comment content
+  comment String
+
+  // Created by relation
+  createdById String
+  createdBy   User   @relation(fields: [createdById], references: [id], onDelete: Cascade)
+
+  // Linked files relation (many-to-many)
+  linkedFiles Document[] @relation("TaskCommentLinkedFiles")
+
+  // Resolved status
+  resolved     Boolean @default(false)
+  resolvedById String?
+  resolvedBy   User?   @relation("CommentResolvedBy", fields: [resolvedById], references: [id], onDelete: SetNull)
+
+  // Reactions
+  reactions TaskCommentReaction[]
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([parentTaskId])
+  @@index([parentCommentId])
+  @@index([createdById])
+  @@index([createdAt])
+  @@index([resolved])
+  @@map("task_comments")
+}
+
+model TaskCommentReaction {
+  id    String @id @default(cuid())
+  emoji String // The emoji character
+
+  // Relations
+  commentId String
+  comment   TaskComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@unique([commentId, userId, emoji]) // User can react with same emoji only once per comment
+  @@index([commentId])
+  @@index([userId])
+  @@map("task_comment_reactions")
+}
+
+model TaskWatcher {
+  id     String @id @default(cuid())
+  taskId String
+  task   Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@unique([taskId, userId])
+  @@index([taskId])
+  @@index([userId])
+  @@map("task_watchers")
+}
+
+enum DataType {
+  STRING
+  NUMBER
+  TASK
+  USER
+  DATE
+  DOCUMENT
+  CUSTOM
+}
+
+model CustomField {
+  id            String   @id @default(cuid())
+  name          String
+  description   String?
+  defaultValue  String?
+  dataType      DataType
+  customOptions String[] @default([])
+  color         String?
+  required      Boolean  @default(false)
+  multiple      Boolean  @default(false)
+  order         Int      @default(0)
+  width         Int      @default(150)
+
+  // Project relation
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  // Created by relation
+  createdById String
+  createdBy   User   @relation(fields: [createdById], references: [id], onDelete: Cascade)
+
+  // Relations
+  customFieldValues    CustomFieldValue[]
+  approvalWorkflowSteps ApprovalWorkflowStep[]
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([projectId])
+  @@index([createdById])
+  @@index([dataType])
+  @@index([projectId, order])
+  @@map("custom_fields")
+}
+
+model CustomFieldValue {
+  id    String @id @default(cuid())
+  value String
+
+  // Custom field relation
+  customFieldId String
+  customField   CustomField @relation(fields: [customFieldId], references: [id], onDelete: Cascade)
+
+  // Task relation
+  taskId String
+  task   Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([customFieldId, taskId, value])
+  @@index([customFieldId])
+  @@index([taskId])
+  @@map("custom_field_values")
+}

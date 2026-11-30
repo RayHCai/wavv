@@ -1,0 +1,58 @@
+{
+    "name": "core-api",
+    "version": "1.0.0",
+    "main": "index.js",
+    "license": "MIT",
+    "scripts": {
+        "dev": "ts-node-dev --respawn --transpile-only -r tsconfig-paths/register src/index.ts",
+        "dev:local": "ts-node-dev --respawn --transpile-only -r tsconfig-paths/register src/index.ts local",
+        "build": "prisma generate --schema=prisma/schemas && tsc && tsc-alias",
+        "start": "prisma migrate deploy --schema=prisma/schemas && node dist/index.js",
+        "lint": "eslint . --ext .ts",
+        "format": "prettier --write .",
+        "type-check": "tsc --noEmit",
+        "prepare": "husky"
+    },
+    "dependencies": {
+        "@aws-sdk/client-s3": "^3.937.0",
+        "@aws-sdk/client-sqs": "^3.946.0",
+        "@aws-sdk/s3-request-presigner": "^3.937.0",
+        "@clerk/backend": "^2.25.1",
+"@prisma/client": "^6.9.0",
+        "cors": "^2.8.5",
+        "express": "^5.1.0",
+        "express-rate-limit": "^7.1.5",
+        "helmet": "^8.0.0",
+        "ioredis": "^5.10.1",
+        "resend": "^6.9.1",
+        "xlsx": "^0.18.5"
+    },
+    "devDependencies": {
+        "@types/cors": "^2.8.17",
+        "@types/express": "^5.0.5",
+        "@types/node": "^24.10.1",
+        "@typescript-eslint/parser": "^8.47.0",
+        "dotenv": "^17.2.3",
+        "eslint": "^9.39.1",
+        "globals": "^16.5.0",
+        "husky": "^9.1.7",
+        "lint-staged": "^16.2.7",
+
+        "prettier": "^3.6.2",
+        "prisma": "^6.9.0",
+        "ts-node": "^10.9.2",
+        "ts-node-dev": "^2.0.0",
+        "tsc-alias": "^1.8.8",
+        "tsconfig-paths": "^4.2.0",
+        "typescript": "^5.9.3",
+        "typescript-eslint": "^8.47.0"
+    },
+    "lint-staged": {
+        "**/*.{js,ts}": [
+            "prettier --write",
+            "yarn run lint --fix"
+        ],
+        "*.js": "eslint --cache --fix",
+        "*.{js,css,md}": "prettier --write"
+    }
+}

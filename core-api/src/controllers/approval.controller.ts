@@ -1,0 +1,364 @@
+import { Response } from 'express';
+import { ServiceAuthRequest, ErrorCode } from '@/types';
+import { ApprovalService } from '@/services/approval.service';
+import { TaskService } from '@/services/task.service';
+import { TaskCommentService } from '@/services/task-comment.service';
+import { ProjectService } from '@/services/project.service';
+import { ResponseUtil } from '@/utils/response';
+import { logger } from '@/utils/logger';
+import { prisma } from '@/lib/prisma';
+import {
+    requireUser,
+    handleControllerError,
+    requireResource,
+    requireProjectMemberOrOwner,
+    requireProjectOwner,
+    requireTaskBelongsToProject,
+} from '@/utils/controller-helpers';
+
+export class ApprovalController {
+    /**
+     * Get the approval workflow steps for a project
+     * GET /projects/:projectId/approval-workflow
+     */
+    static async getWorkflow(req: ServiceAuthRequest, res: Response) {
+        const { projectId } = req.params;
+
+        try {
+            const user = await requireUser(req, res);
+            if (!user) return;
+
+            const project = await ProjectService.getProjectById(projectId);
+            if (!requireResource(project, res, 'Project')) return;
+
+            if (
+                !(await requireProjectMemberOrOwner(
+                    res,
+                    projectId,
+                    user.id,
+                    'You do not have access to this project',
+                ))
+            )
+                return;
+
+            const steps = await ApprovalService.getWorkflow(projectId);
+            return ResponseUtil.success(res, steps);
+        }
+        catch (error) {
+            return handleControllerError(res, error, 'get approval workflow', {
+                projectId,
+            });
+        }
+    }
+
+    /**
+     * Set (replace) the approval workflow steps for a project
+     * PUT /projects/:projectId/approval-workflow
+     *
+     * Body: { steps: Array<{ type: WorkflowStepType, customFieldId: string, order: number }> }
+     * Pass an empty array to configure a 0-step workflow.
+     */
+    static async setWorkflow(req: ServiceAuthRequest, res: Response) {
+        const { projectId } = req.params;
+        const { steps } = req.body;
+
+        if (!Array.isArray(steps)) {
+            return ResponseUtil.error(
+                res,
+                'steps must be an array',
+                400,
+                ErrorCode.VALIDATION_ERROR,
+            );
+        }
+
+        try {
+            const user = await requireUser(req, res);
+            if (!user) return;
+
+            if (
+                !(await requireProjectOwner(
+                    res,
+                    projectId,
+                    user.id,
+                    'Only project owners can configure the approval workflow',
+                ))
+            )
+                return;
+
+            // Validate each step has required fields
+            for (let i = 0; i < steps.length; i++) {
+                const s = steps[i];
+                if (!s.type || typeof s.type !== 'string') {
+                    return ResponseUtil.error(
+                        res,
+                        `Step ${i}: type is required and must be a string`,
+                        400,
+                        ErrorCode.VALIDATION_ERROR,
+                    );
+                }
+                if (!s.customFieldId || typeof s.customFieldId !== 'string') {
+                    return ResponseUtil.error(
+                        res,
+                        `Step ${i}: customFieldId is required and must be a string`,
+                        400,
+                        ErrorCode.VALIDATION_ERROR,
+                    );
+                }
+                if (s.order === undefined || typeof s.order !== 'number') {
+                    return ResponseUtil.error(
+                        res,
+                        `Step ${i}: order is required and must be a number`,
+                        400,
+                        ErrorCode.VALIDATION_ERROR,
+                    );
+                }
+            }
+
+            const result = await ApprovalService.setWorkflow(
+                projectId,
+                steps.map((s: any) => ({
+                    ...s,
+                    type: s.type as import('@prisma/client').WorkflowStepType,
+                })),
+                { userId: user.id, organizationId: user.organizationId! },
+            );
+            return ResponseUtil.success(res, result);
+        }
+        catch (error) {
+            return handleControllerError(res, error, 'set approval workflow', {
+                projectId,
+            });
+        }
+    }
+
+    /**
+     * Submit/advance a task through the approval workflow
+     * POST /projects/:projectId/tasks/:id/submit
+     *
+     * - At IN_PREPARATION (index 0): any project member/owner can submit
+     * - At IN_REVIEW (index N): only the reviewer at step order N-1 can submit
+     */
+    static async submitTask(req: ServiceAuthRequest, res: Response) {
+        const { projectId, id } = req.params;
+
+        try {
+            const user = await requireUser(req, res);
+            if (!user) return;
+
+            const task = await TaskService.getTaskById(id);
+            if (!requireResource(task, res, 'Task')) return;
+
+            if (!requireTaskBelongsToProject(task, projectId, res)) return;
+
+            if (task.approvalStatus === 'COMPLETED') {
+                return ResponseUtil.error(
+                    res,
+                    'Task is already completed',
+                    400,
+                    ErrorCode.VALIDATION_ERROR,
+                );
+            }
+
+            if (
+                !(await requireProjectMemberOrOwner(
+                    res,
+                    projectId,
+                    user.id,
+                    'You do not have access to this project',
+                ))
+            )
+                return;
+
+            // At preparation stage: only the assigned preparer can submit
+            if (task.currentStepIndex === 0) {
+                const chain = await ApprovalService.computeApprovalChain(id);
+                const preparerEntry = chain.find((e) => e.role === 'PREPARER');
+                if (preparerEntry?.user && preparerEntry.user.id !== user.id) {
+                    return ResponseUtil.error(
+                        res,
+                        'Only the assigned preparer can submit this task',
+                        403,
+                        ErrorCode.FORBIDDEN,
+                    );
+                }
+            }
+
+            // At review stage: only the specific reviewer can submit
+            if (task.currentStepIndex > 0) {
+                const currentReviewer =
+                    await ApprovalService.getCurrentReviewer(id);
+                if (!currentReviewer || currentReviewer.userId !== user.id) {
+                    return ResponseUtil.error(
+                        res,
+                        'Only the current reviewer can submit at this stage',
+                        403,
+                        ErrorCode.FORBIDDEN,
+                    );
+                }
+            }
+
+            // Block approval if there are unresolved comment threads
+            const wouldComplete = await ApprovalService.wouldSubmitComplete(id);
+            if (wouldComplete) {
+                const unresolvedCount = await prisma.taskComment.count({
+                    where: {
+                        parentTaskId: id,
+                        parentCommentId: null,
+                        resolved: false,
+                    },
+                });
+                if (unresolvedCount > 0) {
+                    return ResponseUtil.error(
+                        res,
+                        `Cannot approve: ${unresolvedCount} unresolved comment thread${unresolvedCount > 1 ? 's' : ''} must be resolved first`,
+                        400,
+                        ErrorCode.VALIDATION_ERROR,
+                    );
+                }
+            }
+
+            const updatedTask = await ApprovalService.submitTask(id, user.id);
+
+            return ResponseUtil.success(res, updatedTask);
+        }
+        catch (error) {
+            return handleControllerError(res, error, 'submit task', {
+                projectId,
+                taskId: id,
+            });
+        }
+    }
+
+    /**
+     * Reject/return a task to the previous reviewer level
+     * POST /projects/:projectId/tasks/:id/reject
+     *
+     * Only the current reviewer (at IN_REVIEW stage) can reject.
+     */
+    static async rejectTask(req: ServiceAuthRequest, res: Response) {
+        const { projectId, id } = req.params;
+        const { note } = req.body;
+
+        try {
+            const user = await requireUser(req, res);
+            if (!user) return;
+
+            const task = await TaskService.getTaskById(id);
+            if (!requireResource(task, res, 'Task')) return;
+
+            if (!requireTaskBelongsToProject(task, projectId, res)) return;
+
+            if (task.approvalStatus !== 'IN_REVIEW') {
+                return ResponseUtil.error(
+                    res,
+                    'Can only reject a task that is under review',
+                    400,
+                    ErrorCode.VALIDATION_ERROR,
+                );
+            }
+
+            // Only the current reviewer can reject
+            const currentReviewer =
+                await ApprovalService.getCurrentReviewer(id);
+            if (!currentReviewer || currentReviewer.userId !== user.id) {
+                return ResponseUtil.error(
+                    res,
+                    'Only the current reviewer can reject a task',
+                    403,
+                    ErrorCode.FORBIDDEN,
+                );
+            }
+
+            const updatedTask = await ApprovalService.rejectTask(id, user.id);
+
+            // Post rejection note as a comment if provided
+            const trimmedNote = note?.trim();
+            if (trimmedNote) {
+                try {
+                    await TaskCommentService.createComment({
+                        comment: `<strong>Rejection note:</strong> ${trimmedNote}`,
+                        parentTaskId: id,
+                        createdById: user.id,
+                    });
+                }
+                catch (commentErr) {
+                    logger.error('Failed to post rejection note comment', {
+                        commentErr,
+                        taskId: id,
+                    });
+                }
+            }
+
+            return ResponseUtil.success(res, updatedTask);
+        }
+        catch (error) {
+            return handleControllerError(res, error, 'reject task', {
+                projectId,
+                taskId: id,
+            });
+        }
+    }
+
+    /**
+     * Reopen a completed task (project owners only)
+     * POST /projects/:projectId/tasks/:id/reopen
+     */
+    static async reopenTask(req: ServiceAuthRequest, res: Response) {
+        const { projectId, id } = req.params;
+
+        try {
+            const user = await requireUser(req, res);
+            if (!user) return;
+
+            const task = await TaskService.getTaskById(id);
+            if (!requireResource(task, res, 'Task')) return;
+
+            if (!requireTaskBelongsToProject(task, projectId, res)) return;
+
+            if (task.approvalStatus !== 'COMPLETED') {
+                return ResponseUtil.error(
+                    res,
+                    'Can only reopen completed tasks',
+                    400,
+                    ErrorCode.VALIDATION_ERROR,
+                );
+            }
+
+            const isOwner = await ProjectService.isUserOwner(
+                projectId,
+                user.id,
+            );
+
+            // Check if user is the final reviewer
+            let isFinalReviewer = false;
+            const chain = await ApprovalService.computeApprovalChain(id);
+            const reviewers = chain
+                .filter((e) => e.role === 'REVIEWER')
+                .sort((a, b) => a.stepOrder - b.stepOrder);
+            if (reviewers.length > 0) {
+                const lastReviewer = reviewers[reviewers.length - 1];
+                isFinalReviewer =
+                    !!lastReviewer.user && lastReviewer.user.id === user.id;
+            }
+
+            if (!isOwner && !isFinalReviewer) {
+                return ResponseUtil.error(
+                    res,
+                    'Only project owners or the final reviewer can reopen completed tasks',
+                    403,
+                    ErrorCode.FORBIDDEN,
+                );
+            }
+
+            const updatedTask = await ApprovalService.reopenTask(id, user.id);
+
+            return ResponseUtil.success(res, updatedTask);
+        }
+        catch (error) {
+            return handleControllerError(res, error, 'reopen task', {
+                projectId,
+                taskId: id,
+            });
+        }
+    }
+}
