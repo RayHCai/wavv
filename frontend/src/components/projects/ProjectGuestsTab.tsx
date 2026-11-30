@@ -1,0 +1,390 @@
+'use client';
+
+import { useState, useEffect, useCallback } from 'react';
+import { useAuth } from '@clerk/nextjs';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Loader2, Send, Clock, UserPlus } from 'lucide-react';
+import { InviteStatusBadge } from '@/components/shared/InviteStatusBadge';
+import {
+    projectApi,
+    guestRequestApi,
+    AccessLinkListItem,
+    type GuestRequest,
+    type Project,
+} from '@/lib/api';
+import { toast } from 'sonner';
+import { getErrorMessage } from '@/lib/errorUtils';
+import { formatShortDate } from '@/lib/dateUtils';
+
+interface ProjectGuestsTabProps {
+    project: Project;
+}
+
+export function ProjectGuestsTab({ project }: ProjectGuestsTabProps) {
+    const { getToken } = useAuth();
+
+    // Guest invites state
+    const [invites, setInvites] = useState<AccessLinkListItem[]>([]);
+    const [isLoadingInvites, setIsLoadingInvites] = useState(false);
+
+    // Guest requests state
+    const [guestRequests, setGuestRequests] = useState<GuestRequest[]>([]);
+    const [_isLoadingRequests, setIsLoadingRequests] = useState(false);
+    const [approvingRequestId, setApprovingRequestId] = useState<string | null>(
+        null,
+    );
+    const [rejectingRequestId, setRejectingRequestId] = useState<string | null>(
+        null,
+    );
+
+    // Invite form state
+    const [inviteEmail, setInviteEmail] = useState('');
+    const [inviteExpiry, setInviteExpiry] = useState('');
+    const [isInviting, setIsInviting] = useState(false);
+
+    const loadInvites = useCallback(async () => {
+        try {
+            setIsLoadingInvites(true);
+            const token = await getToken();
+            if (!token) return;
+            const response = await projectApi.listAccessLinks(
+                token,
+                project.id,
+            );
+            setInvites(response.data || []);
+        } catch (err) {
+            console.error('Error loading guest invites:', err);
+            toast.error(getErrorMessage(err, 'Failed to load invites'));
+        } finally {
+            setIsLoadingInvites(false);
+        }
+    }, [project.id, getToken]);
+
+    const loadGuestRequests = useCallback(async () => {
+        try {
+            setIsLoadingRequests(true);
+            const token = await getToken();
+            if (!token) return;
+            const response = await guestRequestApi.list(token, 'PENDING');
+            // Filter to only this project's requests
+            const projectRequests = (response.data || []).filter(
+                (r: GuestRequest) => r.projectId === project.id,
+            );
+            setGuestRequests(projectRequests);
+        } catch (err) {
+            console.error('Error loading guest requests:', err);
+        } finally {
+            setIsLoadingRequests(false);
+        }
+    }, [project.id, getToken]);
+
+    useEffect(() => {
+        loadInvites();
+        loadGuestRequests();
+    }, [loadInvites, loadGuestRequests]);
+
+    const handleInviteGuest = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!inviteEmail.trim() || !inviteExpiry) return;
+
+        try {
+            setIsInviting(true);
+            const token = await getToken();
+            if (!token) return;
+
+            await guestRequestApi.create(token, {
+                email: inviteEmail.trim(),
+                projectId: project.id,
+                expiresAt: new Date(inviteExpiry).toISOString(),
+            });
+            toast.success(`Guest request created for ${inviteEmail}`);
+            setInviteEmail('');
+            setInviteExpiry('');
+            await loadGuestRequests();
+        } catch (err) {
+            console.error('Error inviting guest:', err);
+            toast.error(getErrorMessage(err, 'Failed to create guest request'));
+        } finally {
+            setIsInviting(false);
+        }
+    };
+
+    const handleApproveRequest = async (requestId: string) => {
+        try {
+            setApprovingRequestId(requestId);
+            const token = await getToken();
+            if (!token) return;
+            await guestRequestApi.approve(token, requestId);
+            toast.success('Guest request approved');
+            await loadGuestRequests();
+            await loadInvites();
+        } catch (err) {
+            console.error('Error approving request:', err);
+            toast.error(getErrorMessage(err, 'Failed to approve request'));
+        } finally {
+            setApprovingRequestId(null);
+        }
+    };
+
+    const handleRejectRequest = async (requestId: string) => {
+        try {
+            setRejectingRequestId(requestId);
+            const token = await getToken();
+            if (!token) return;
+            await guestRequestApi.reject(token, requestId);
+            toast.success('Guest request rejected');
+            await loadGuestRequests();
+        } catch (err) {
+            console.error('Error rejecting request:', err);
+            toast.error(getErrorMessage(err, 'Failed to reject request'));
+        } finally {
+            setRejectingRequestId(null);
+        }
+    };
+
+    const pendingInvites = invites.filter((i) => i.status === 'pending');
+    const otherInvites = invites.filter((i) => i.status !== 'pending');
+
+    const getStatusBadge = (status: string) => (
+        <InviteStatusBadge status={status} />
+    );
+
+    // Set default expiry to 3 months from now
+    const defaultExpiry = new Date();
+    defaultExpiry.setMonth(defaultExpiry.getMonth() + 3);
+    const minDate = new Date().toISOString().split('T')[0];
+
+    return (
+        <>
+            {/* Invite Guest Form */}
+            <div className="bg-card rounded-lg shadow-sm overflow-hidden mb-4 border border-gray-200">
+                <div className="p-5">
+                    <div className="flex items-start gap-4">
+                        <div className="w-12 h-12 rounded-md bg-gray-50 flex items-center justify-center shrink-0">
+                            <UserPlus className="h-5 w-5 text-gray-500" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                            <h3 className="font-semibold tracking-[-0.02em] text-[14px] text-gray-900 mb-1">
+                                Invite a Guest
+                            </h3>
+                            <p className="text-[12px] text-gray-500 mb-3">
+                                Guests get limited access to this project only
+                            </p>
+
+                            <form onSubmit={handleInviteGuest}>
+                                <div className="flex items-center gap-2 mb-2">
+                                    <Input
+                                        type="email"
+                                        placeholder="guest@example.com"
+                                        value={inviteEmail}
+                                        onChange={(e) =>
+                                            setInviteEmail(e.target.value)
+                                        }
+                                        className="flex-1 h-9 rounded-md border-[1.5px] border-gray-200 text-[12px]"
+                                        required
+                                    />
+                                    <Input
+                                        type="date"
+                                        value={inviteExpiry}
+                                        onChange={(e) =>
+                                            setInviteExpiry(e.target.value)
+                                        }
+                                        min={minDate}
+                                        className="w-40 h-9 rounded-md border-[1.5px] border-gray-200 text-[12px] tabular-nums"
+                                        required
+                                    />
+                                </div>
+                                <Button
+                                    type="submit"
+                                    variant="default"
+                                    size="sm"
+                                    disabled={
+                                        isInviting ||
+                                        !inviteEmail.trim() ||
+                                        !inviteExpiry
+                                    }
+                                    className="rounded-md h-8 text-[11px] cursor-pointer"
+                                >
+                                    {isInviting ? (
+                                        <>
+                                            <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+                                            Creating...
+                                        </>
+                                    ) : (
+                                        'Create Guest Request'
+                                    )}
+                                </Button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            {/* Pending Guest Requests */}
+            {guestRequests.length > 0 && (
+                <div className="bg-card rounded-lg shadow-sm overflow-hidden mb-4 border border-gray-200">
+                    <div className="px-5 py-3 border-b border-[color:var(--gray-100)]">
+                        <h4 className="text-[11px] font-semibold text-amber-700 uppercase tracking-[0.2em]">
+                            Pending Requests ({guestRequests.length})
+                        </h4>
+                    </div>
+                    <div className="p-4 space-y-2">
+                        {guestRequests.map((request) => (
+                            <div
+                                key={request.id}
+                                className="flex items-center justify-between p-4 rounded-md hover:bg-gray-50 transition-colors"
+                            >
+                                <div className="flex items-center gap-3 flex-1 min-w-0">
+                                    <div className="h-10 w-10 rounded-full bg-amber-50 flex items-center justify-center shrink-0">
+                                        <Clock className="h-4 w-4 text-amber-600" />
+                                    </div>
+                                    <div className="flex-1 min-w-0">
+                                        <div className="text-[13px] font-semibold text-gray-900 truncate">
+                                            {request.email}
+                                        </div>
+                                        {request.note && (
+                                            <div className="text-[11px] text-gray-500 truncate mt-0.5">
+                                                {request.note}
+                                            </div>
+                                        )}
+                                        <div className="text-[11px] text-gray-500 mt-1 tabular-nums">
+                                            Requested{' '}
+                                            {formatShortDate(request.createdAt)}
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div className="flex items-center gap-1.5 ml-4">
+                                    <Button
+                                        variant="default"
+                                        size="sm"
+                                        onClick={() =>
+                                            handleApproveRequest(request.id)
+                                        }
+                                        disabled={
+                                            approvingRequestId === request.id
+                                        }
+                                        className="rounded-md h-7 text-[10px] cursor-pointer"
+                                    >
+                                        {approvingRequestId === request.id ? (
+                                            <Loader2 className="h-3 w-3 animate-spin" />
+                                        ) : (
+                                            'Approve'
+                                        )}
+                                    </Button>
+                                    <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={() =>
+                                            handleRejectRequest(request.id)
+                                        }
+                                        disabled={
+                                            rejectingRequestId === request.id
+                                        }
+                                        className="rounded-md h-7 text-[10px] text-red-500 hover:text-red-600 hover:bg-red-50 cursor-pointer"
+                                    >
+                                        {rejectingRequestId === request.id ? (
+                                            <Loader2 className="h-3 w-3 animate-spin" />
+                                        ) : (
+                                            'Reject'
+                                        )}
+                                    </Button>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            )}
+
+            {/* Guest Access Links */}
+            {isLoadingInvites ? (
+                <div className="bg-card rounded-lg shadow-sm overflow-hidden border border-gray-200">
+                    <div className="flex items-center justify-center py-12">
+                        <Loader2 className="h-5 w-5 animate-spin text-gray-500" />
+                    </div>
+                </div>
+            ) : invites.length > 0 ? (
+                <div className="bg-card rounded-lg shadow-sm overflow-hidden border border-gray-200">
+                    <div className="divide-y divide-[color:var(--gray-100)]">
+                        {pendingInvites.length > 0 && (
+                            <div>
+                                <div className="px-5 py-3 bg-amber-50/50">
+                                    <h4 className="text-[11px] font-semibold text-amber-700 uppercase tracking-[0.2em]">
+                                        Active Invites ({pendingInvites.length})
+                                    </h4>
+                                </div>
+                                <div className="p-4 space-y-2">
+                                    {pendingInvites.map((invite) => (
+                                        <GuestInviteRow
+                                            key={invite.id}
+                                            invite={invite}
+                                            getStatusBadge={getStatusBadge}
+                                        />
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+                        {otherInvites.length > 0 && (
+                            <div>
+                                <div className="px-5 py-3 bg-gray-50/50">
+                                    <h4 className="text-[11px] font-semibold text-gray-500 uppercase tracking-[0.2em]">
+                                        History ({otherInvites.length})
+                                    </h4>
+                                </div>
+                                <div className="p-4 space-y-2">
+                                    {otherInvites.map((invite) => (
+                                        <GuestInviteRow
+                                            key={invite.id}
+                                            invite={invite}
+                                            getStatusBadge={getStatusBadge}
+                                        />
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            ) : null}
+        </>
+    );
+}
+
+function GuestInviteRow({
+    invite,
+    getStatusBadge,
+}: {
+    invite: AccessLinkListItem;
+    getStatusBadge: (status: string) => React.ReactNode;
+}) {
+    return (
+        <div className="flex items-center justify-between p-4 rounded-md hover:bg-gray-50 transition-colors">
+            <div className="flex items-center gap-3 flex-1 min-w-0">
+                <div className="h-10 w-10 rounded-full bg-gray-50 flex items-center justify-center shrink-0">
+                    <Send className="h-4 w-4 text-gray-500" />
+                </div>
+                <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 mb-1">
+                        <div className="text-[13px] font-semibold text-gray-900 truncate">
+                            {invite.email}
+                        </div>
+                        {getStatusBadge(invite.status)}
+                    </div>
+                    <div className="flex items-center gap-2 mt-1">
+                        <span className="text-[11px] text-gray-500 tabular-nums">
+                            Sent {formatShortDate(invite.createdAt)}
+                        </span>
+                        {invite.expiresAt && (
+                            <>
+                                <span className="text-gray-200">&bull;</span>
+                                <span className="text-[11px] text-gray-500 tabular-nums">
+                                    Expires {formatShortDate(invite.expiresAt)}
+                                </span>
+                            </>
+                        )}
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+}

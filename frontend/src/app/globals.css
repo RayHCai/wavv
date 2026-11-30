@@ -1,0 +1,606 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@plugin "@tailwindcss/typography";
+
+@theme inline {
+    --color-background: var(--background);
+    --color-foreground: var(--foreground);
+
+    /* ── Fonts: three families, three jobs ── */
+    --font-sans: var(--font-geist-sans);
+    --font-serif: var(--font-fraunces);
+    --font-mono: var(--font-geist-mono);
+
+    --color-chart-5: var(--chart-5);
+    --color-chart-4: var(--chart-4);
+    --color-chart-3: var(--chart-3);
+    --color-chart-2: var(--chart-2);
+    --color-chart-1: var(--chart-1);
+    --color-ring: var(--ring);
+    --color-input: var(--input);
+    --color-border: var(--border);
+    --color-destructive: var(--destructive);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-accent: var(--accent);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-muted: var(--muted);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-secondary: var(--secondary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-primary: var(--primary);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-popover: var(--popover);
+    --color-card-foreground: var(--card-foreground);
+    --color-card: var(--card);
+    --radius-xs: calc(var(--radius) - 4px);
+    --radius-sm: calc(var(--radius) - 3px);
+    --radius-md: calc(var(--radius) - 2px);
+    --radius-lg: var(--radius);
+    --radius-xl: calc(var(--radius) + 3px);
+    --color-sidebar-ring: var(--sidebar-ring);
+    --color-sidebar-border: var(--sidebar-border);
+    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+    --color-sidebar-accent: var(--sidebar-accent);
+    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --color-sidebar-primary: var(--sidebar-primary);
+    --color-sidebar-foreground: var(--sidebar-foreground);
+    --color-sidebar: var(--sidebar);
+
+    /* ── Warm gray scale ── */
+    --color-gray-0: var(--gray-0);
+    --color-gray-50: var(--gray-50);
+    --color-gray-100: var(--gray-100);
+    --color-gray-200: var(--gray-200);
+    --color-gray-300: var(--gray-300);
+    --color-gray-400: var(--gray-400);
+    --color-gray-500: var(--gray-500);
+    --color-gray-600: var(--gray-600);
+    --color-gray-700: var(--gray-700);
+    --color-gray-800: var(--gray-800);
+    --color-gray-900: var(--gray-900);
+
+    /* ── Accent scale ── */
+    --color-accent-50: var(--accent-50);
+    --color-accent-100: var(--accent-100);
+    --color-accent-400: var(--accent-400);
+    --color-accent-500: var(--accent-500);
+    --color-accent-600: var(--accent-600);
+
+    /* ── Status colors ── */
+    --color-status-review-text: var(--status-review-text);
+    --color-status-review-bg: var(--status-review-bg);
+    --color-status-in-progress-text: var(--status-in-progress-text);
+    --color-status-in-progress-bg: var(--status-in-progress-bg);
+    --color-status-complete-text: var(--status-complete-text);
+    --color-status-complete-bg: var(--status-complete-bg);
+    --color-status-urgent-text: var(--status-urgent-text);
+    --color-status-urgent-bg: var(--status-urgent-bg);
+    --color-status-pending-text: var(--status-pending-text);
+    --color-status-pending-bg: var(--status-pending-bg);
+
+    --color-success: var(--success);
+
+    /* ── Thinking/Reasoning ── */
+    --color-thinking-accent: var(--thinking-accent);
+    --color-thinking-accent-light: var(--thinking-accent-light);
+    --color-thinking-accent-subtle: var(--thinking-accent-subtle);
+    --color-thinking-accent-border: var(--thinking-accent-border);
+
+    /* ── Type scale ── */
+    --font-size-2xl: 28px;
+    --font-size-xl: 20px;
+    --font-size-lg: 16px;
+    --font-size-base: 14px;
+    --font-size-sm: 13px;
+    --font-size-xs: 11px;
+
+    --line-height-2xl: 1.2;
+    --line-height-xl: 1.25;
+    --line-height-lg: 1.5;
+    --line-height-base: 1.5;
+    --line-height-sm: 1.5;
+    --line-height-xs: 1.4;
+}
+
+:root {
+    /* Border Radius Scale */
+    --radius: 0.38rem; /* 6px - containers */
+    --radius-xs: 0.15rem; /* 2.4px - pills, micro elements */
+    --radius-sm: 0.25rem; /* 4px - controls, inputs */
+    --radius-md: 0.38rem; /* 6px - cards, nav items */
+    --radius-lg: 0.5rem; /* 8px - major surfaces */
+    --radius-xl: 0.625rem; /* 10px - dialogs */
+
+    /* ============ WARM NEUTRAL COLOR SYSTEM ============ */
+
+    /* Warm Gray Scale */
+    --gray-0: #ffffff;
+    --gray-50: #fafaf7;
+    --gray-100: #f5f4f0;
+    --gray-200: #eceae3;
+    --gray-300: #dedbd2;
+    --gray-400: #b8b4a8;
+    --gray-500: #8a8578;
+    --gray-600: #6b665a;
+    --gray-700: #4a4740;
+    --gray-800: #2e2d28;
+    --gray-900: #1a1a18;
+
+    /* Accent Scale (deep blue ramp) */
+    --accent-50: #f0f9ff;
+    --accent-100: #e0f2fe;
+    --accent-400: #0ea5e9;
+    --accent-500: #0369a1;
+    --accent-600: #0c4a6e;
+
+    /* Semantic Token Mapping */
+    --background: var(--gray-50);
+    --foreground: var(--gray-900);
+
+    --card: var(--gray-0);
+    --card-foreground: var(--gray-900);
+
+    --popover: var(--gray-0);
+    --popover-foreground: var(--gray-900);
+
+    --primary: var(--gray-900);
+    --primary-foreground: #ffffff;
+
+    --secondary: var(--gray-200);
+    --secondary-foreground: var(--gray-800);
+
+    --muted: var(--gray-100);
+    --muted-foreground: var(--gray-500);
+
+    --accent: var(--accent-600);
+    --accent-foreground: #ffffff;
+
+    --destructive: #b22424;
+    --destructive-foreground: #ffffff;
+    --destructive-bg: #fceaea;
+    --destructive-border: #f5c6c6;
+
+    --border: var(--gray-200);
+    --input: var(--gray-0);
+    --ring: var(--accent-500);
+
+    /* Chart Colors */
+    --chart-1: var(--gray-800);
+    --chart-2: var(--gray-600);
+    --chart-3: var(--gray-500);
+    --chart-4: var(--gray-400);
+    --chart-5: var(--gray-300);
+
+    /* Sidebar */
+    --sidebar: var(--gray-50);
+    --sidebar-foreground: var(--gray-800);
+    --sidebar-primary: var(--accent-600);
+    --sidebar-primary-foreground: #ffffff;
+    --sidebar-accent: var(--gray-100);
+    --sidebar-accent-foreground: var(--gray-900);
+    --sidebar-border: var(--gray-200);
+    --sidebar-ring: var(--accent-500);
+
+    /* Status Colors */
+    --status-review-text: #92400e;
+    --status-review-bg: rgba(245, 158, 11, 0.1);
+    --status-in-progress-text: #1e40af;
+    --status-in-progress-bg: rgba(59, 130, 246, 0.1);
+    --status-complete-text: #166534;
+    --status-complete-bg: rgba(34, 197, 94, 0.1);
+    --status-urgent-text: #b22424;
+    --status-urgent-bg: rgba(178, 36, 36, 0.08);
+    --status-pending-text: #6b665a;
+    --status-pending-bg: rgba(107, 102, 90, 0.08);
+
+    --success: #16a34a;
+
+    /* Scrollbar */
+    --scrollbar-thumb: var(--gray-300);
+
+    /* Thinking/Reasoning Accent */
+    --thinking-accent: var(--gray-500);
+    --thinking-accent-light: var(--gray-400);
+    --thinking-accent-subtle: rgba(138, 133, 120, 0.08);
+    --thinking-accent-border: rgba(138, 133, 120, 0.2);
+
+    /* Shadow System — borders over shadows */
+    --shadow-popover: 0 1px 3px rgba(0, 0, 0, 0.04);
+    --shadow-dialog: 0 2px 8px rgba(0, 0, 0, 0.06);
+
+    /* Landing page animation tokens (self-contained) */
+    --dot-1: #0c4a6e;
+    --dot-2: #0d9488;
+    --dot-3: #0284c7;
+    --dot-4: #0369a1;
+    --dot-5: #06b6d4;
+    --dot-6: #4a4740;
+    --dot-7: #0e7490;
+    --dot-8: #164e63;
+
+    /* Animation component tokens */
+    --excel-green-500: rgba(12, 74, 110, 0.12);
+    --ivory-100: #fafaf7;
+}
+
+@layer base {
+    * {
+        border-color: var(--border);
+        outline-color: color-mix(in srgb, var(--ring) 50%, transparent);
+    }
+
+    /* Lucide icon stroke-width convention: 1.75 */
+    svg.lucide {
+        stroke-width: 1.75;
+    }
+
+    /* Sidebar icons: refined 1.4 stroke for less-cartoony feel */
+    [data-sidebar] svg.lucide {
+        stroke-width: 1.4;
+    }
+
+    /* Ensure all clickable elements show pointer cursor */
+    button,
+    a,
+    [role='button'],
+    [role='link'],
+    [role='tab'],
+    [role='menuitem'],
+    [role='option'],
+    [role='checkbox'],
+    [role='radio'],
+    [role='switch'],
+    input[type='button'],
+    input[type='submit'],
+    input[type='reset'],
+    input[type='checkbox'],
+    input[type='radio'],
+    select,
+    summary,
+    label[for],
+    [onclick],
+    [data-radix-collection-item] {
+        cursor: pointer;
+    }
+
+    /* Global transition baseline — fast, color/bg only */
+    button,
+    a,
+    [role='button'],
+    input,
+    select,
+    textarea {
+        transition:
+            color 150ms ease-out,
+            background-color 150ms ease-out,
+            border-color 150ms ease-out;
+    }
+
+    html {
+        background-color: theme('colors.background');
+        scroll-behavior: smooth;
+        min-height: 100vh;
+    }
+
+    body {
+        background-color: theme('colors.background');
+        color: theme('colors.foreground');
+        min-height: 100vh;
+        font-feature-settings:
+            'rlig' 1,
+            'calt' 1;
+    }
+}
+
+/* Respect user's motion preferences for accessibility */
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0ms !important;
+        transition-duration: 0ms !important;
+    }
+}
+
+/* === Chat Streaming Animations === */
+
+/* Block cursor for streaming content */
+@keyframes blink-cursor {
+    0%,
+    100% {
+        opacity: 1;
+    }
+    50% {
+        opacity: 0;
+    }
+}
+
+.streaming-cursor {
+    display: inline-block;
+    width: 0.38rem;
+    height: 0.66rem;
+    vertical-align: text-bottom;
+    margin-left: 1px;
+    background-color: var(--accent);
+    animation: blink-cursor 1s steps(2) infinite;
+}
+
+/* Reasoning shimmer mask - fading bottom edge while streaming */
+.reasoning-shimmer {
+    mask-image: linear-gradient(
+        to bottom,
+        black 0%,
+        black 75%,
+        transparent 100%
+    );
+    -webkit-mask-image: linear-gradient(
+        to bottom,
+        black 0%,
+        black 75%,
+        transparent 100%
+    );
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .streaming-cursor {
+        animation: none !important;
+        opacity: 1;
+    }
+
+    .reasoning-shimmer {
+        mask-image: none;
+        -webkit-mask-image: none;
+    }
+}
+
+/* Clerk card styling overrides for borderless, full-screen auth */
+.cl-card,
+.cl-cardBox,
+[class*='cl-card'] {
+    box-shadow: none !important;
+    border: none !important;
+    background: transparent !important;
+    padding: 0 !important;
+    border-radius: 0 !important;
+}
+
+.cl-rootBox {
+    width: 100% !important;
+    max-width: 100% !important;
+}
+
+.cl-main {
+    width: 100% !important;
+    max-width: 100% !important;
+}
+
+/* Remove any background from Clerk components */
+.cl-form,
+.cl-formBox,
+[class*='cl-formBox'] {
+    background: transparent !important;
+}
+
+/* Fix Clerk sign-in page specific styling */
+.cl-main > div,
+.cl-main__body,
+.cl-main__body > div {
+    background: transparent !important;
+}
+
+/* Remove striped patterns and unwanted backgrounds */
+[class*='cl-cardBox'] > div,
+.cl-cardBox > div > div {
+    background: transparent !important;
+    background-image: none !important;
+}
+
+/* Hide Clerk footer branding and sign-up links */
+.cl-footerPages,
+.cl-footerPages__wrapper,
+.cl-footerPages__link,
+.cl-footerPages__linkWrapper,
+[class*='cl-footerPages'],
+[class*='footerPages'] {
+    display: none !important;
+    visibility: hidden !important;
+    opacity: 0 !important;
+    height: 0 !important;
+    overflow: hidden !important;
+}
+
+/* Hide "Don't have an account? Sign up" */
+.cl-footerAction,
+.cl-footerActionLink,
+.cl-footerActionText,
+[class*='footerAction'],
+[class*='cl-footerAction'] {
+    display: none !important;
+    visibility: hidden !important;
+    opacity: 0 !important;
+    height: 0 !important;
+    overflow: hidden !important;
+}
+
+/* Hide "Secured by clerk" branding - target all possible variations */
+[data-testid*='footer'],
+[class*='branding'],
+[aria-label*='Secured'],
+[aria-label*='Clerk'],
+.cl-footerPages *,
+[class*='cl-footerPages'] * {
+    display: none !important;
+    visibility: hidden !important;
+    opacity: 0 !important;
+    height: 0 !important;
+    overflow: hidden !important;
+}
+
+/* Hide development mode badge */
+[data-testid*='dev'],
+[class*='dev-mode'],
+[class*='development'],
+.cl-devBadge,
+.cl-environmentBadge,
+[aria-label*='Development'],
+[class*='environment'][class*='mode'],
+[class*='badge'][class*='dev'],
+span[class*='dev']:not([class*='device']),
+div[class*='dev-mode'] {
+    display: none !important;
+    visibility: hidden !important;
+    opacity: 0 !important;
+    height: 0 !important;
+    overflow: hidden !important;
+}
+
+/* Hide Clerk footer entirely except for essential form elements */
+.cl-footer:not(:has(.cl-formButton)):not(:has(.cl-socialButtonsBlockButton)) {
+    display: none !important;
+}
+
+/* Fix social button backgrounds */
+.cl-socialButtonsBlockButton {
+    background: transparent !important;
+}
+
+.cl-socialButtonsBlockButton:hover {
+    background: hsl(var(--muted) / 0.3) !important;
+}
+
+/* Ensure form inputs have proper backgrounds */
+.cl-formFieldInput {
+    background: hsl(var(--background)) !important;
+}
+
+/* Remove any pattern overlays */
+[style*='background-image'],
+[style*='background-pattern'] {
+    background-image: none !important;
+}
+
+/* Center Clerk form elements */
+.cl-main,
+.cl-main__body,
+.cl-form,
+.cl-formBox {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+}
+
+.cl-formField,
+.cl-socialButtonsBlockButton,
+.cl-formButton {
+    width: 100% !important;
+    max-width: 100% !important;
+}
+
+/* Ensure even spacing above social button */
+.cl-main__body,
+.cl-socialButtons,
+.cl-socialButtonsBlockButton:first-child {
+    margin-top: 0 !important;
+    padding-top: 0 !important;
+}
+
+/* UserButton hover styling */
+.cl-userButtonTrigger:hover,
+.cl-userButtonBox:hover,
+.cl-avatarBox:hover,
+[class*='cl-userButton']:hover {
+    background-color: var(--gray-100) !important;
+}
+
+@layer base {
+    * {
+        @apply border-border outline-ring/50;
+    }
+
+    body {
+        @apply bg-background text-foreground;
+    }
+}
+
+@layer utilities {
+    /* ── Scrollbar helpers ── */
+    .scrollbar-none {
+        -ms-overflow-style: none;
+        scrollbar-width: none;
+    }
+    .scrollbar-none::-webkit-scrollbar {
+        display: none;
+    }
+
+    /* ── Typography scale ── */
+
+    /* Serif — editorial headlines, greetings, display */
+    .text-display {
+        font-family: var(--font-fraunces);
+        font-size: 28px;
+        font-weight: 400;
+        letter-spacing: -0.02em;
+        line-height: 1.2;
+    }
+    .text-section {
+        font-family: var(--font-fraunces);
+        font-size: 20px;
+        font-weight: 400;
+        letter-spacing: -0.01em;
+        line-height: 1.25;
+    }
+
+    /* Sans — body, UI, navigation */
+    .text-body-lg {
+        font-size: 16px;
+        line-height: 1.5;
+    }
+    .text-body {
+        font-size: 14px;
+        line-height: 1.5;
+    }
+    .text-body-sm {
+        font-size: 13px;
+        line-height: 1.5;
+    }
+    .text-secondary {
+        font-size: 13px;
+        line-height: 1.5;
+    }
+    .text-meta {
+        font-size: 11px;
+        line-height: 1.4;
+        font-weight: 500;
+    }
+
+    /* Eyebrow — small uppercase label above editorial sections */
+    .eyebrow {
+        font-size: 11px;
+        font-weight: 500;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        line-height: 1;
+    }
+
+    /* Mono — times, durations, codes, data */
+    .text-data {
+        font-family: var(--font-geist-mono);
+        font-size: 12px;
+        font-weight: 500;
+        line-height: 1.4;
+    }
+
+    /* ── Leading presets ── */
+    .leading-display {
+        line-height: 1.2;
+    }
+    .leading-section {
+        line-height: 1.25;
+    }
+    .leading-body {
+        line-height: 1.5;
+    }
+    .leading-meta {
+        line-height: 1.4;
+    }
+}
