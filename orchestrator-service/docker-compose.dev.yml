@@ -1,0 +1,95 @@
+version: "3.8"
+
+services:
+  orchestrator:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: orchestrator-service
+    ports:
+      - "8000:8000"
+    environment:
+      # API Configuration
+      - PROJECT_NAME=Orchestrator Service
+      - VERSION=1.0.0
+      - DESCRIPTION=Orchestrator service for document processing
+      # Environment
+      - ENVIRONMENT=development
+      - DEBUG=true
+      # Server Configuration
+      - HOST=0.0.0.0
+      - PORT=8000
+      - RELOAD=false
+      # AWS Configuration (LocalStack)
+      - AWS_REGION=us-east-1
+      - AWS_ACCESS_KEY_ID=test
+      - AWS_SECRET_ACCESS_KEY=test
+      - AWS_ENDPOINT_URL=http://localstack:4566
+      # SQS Configuration (S3 Events)
+      - S3_EVENTS_QUEUE_URL=http://localstack:4566/000000000000/s3-events-queue
+      - SQS_MAX_MESSAGES=10
+      - SQS_WAIT_TIME_SECONDS=20
+      - SQS_VISIBILITY_TIMEOUT=30
+      - SQS_POLLING_ENABLED=true
+      # SQS Configuration (SharePoint Sync)
+      - SHAREPOINT_SYNC_QUEUE_URL=http://localstack:4566/000000000000/sharepoint-sync-queue
+      - SHAREPOINT_SYNC_QUEUE_ENABLED=true
+      # SQS Configuration (Reembed)
+      - REEMBED_QUEUE_URL=http://localstack:4566/000000000000/reembed-queue
+      - REEMBED_QUEUE_ENABLED=true
+      # SQS Configuration (Reprocess)
+      - REPROCESS_QUEUE_URL=http://localstack:4566/000000000000/reprocess-queue
+      - REPROCESS_QUEUE_ENABLED=true
+      # External API Configuration
+      - CORE_API_BASE_URL=http://host.docker.internal:3001/
+      - CORE_API_SERVICE_SECRET=dev-secret
+      - CORE_API_TIMEOUT=30
+      - WORKER_SERVICE_BASE_URL=http://host.docker.internal:3002/
+      - WORKER_SERVICE_SECRET=dev-secret
+      - WORKER_SERVICE_TIMEOUT=30
+      # S3 Upload Configuration
+      - S3_UPLOAD_BUCKET=localstack-wavv-bucket
+      # Logging
+      - LOG_LEVEL=DEBUG
+      - LOG_FORMAT=console
+      # Monitoring
+      - ENABLE_METRICS=true
+    depends_on:
+      localstack:
+        condition: service_healthy
+    networks:
+      - orchestrator-network
+    volumes:
+      - ./app:/app/app:ro
+    restart: unless-stopped
+
+  localstack:
+    image: localstack/localstack:3.0
+    container_name: localstack
+    ports:
+      - "4566:4566"
+      - "4510-4559:4510-4559"
+    environment:
+      - SERVICES=sqs,s3
+      - DEBUG=1
+      - DOCKER_HOST=unix:///var/run/docker.sock
+      - AWS_DEFAULT_REGION=us-east-1
+    volumes:
+      - localstack-data:/var/lib/localstack
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./scripts:/etc/localstack/init/ready.d
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:4566/_localstack/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - orchestrator-network
+
+networks:
+  orchestrator-network:
+    driver: bridge
+
+volumes:
+  localstack-data:
