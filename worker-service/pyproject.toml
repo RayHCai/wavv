@@ -1,0 +1,127 @@
+[tool.ruff]
+# Target Python 3.12+
+target-version = "py312"
+
+# Line length to match black's default
+line-length = 88
+
+# Enable auto-fixing where possible
+fix = true
+
+# Exclude common directories
+exclude = [
+    ".git",
+    ".venv",
+    "venv",
+    "__pycache__",
+    ".mypy_cache",
+    ".ruff_cache",
+    "*.egg-info",
+    "build",
+    "dist",
+    "scripts",
+]
+
+[tool.ruff.lint]
+# Enable comprehensive rule sets
+select = [
+    "E",      # pycodestyle errors
+    "W",      # pycodestyle warnings
+    "F",      # pyflakes
+    "I",      # isort
+    "N",      # pep8-naming
+    "UP",     # pyupgrade
+    "B",      # flake8-bugbear
+    "C4",     # flake8-comprehensions
+    "DTZ",    # flake8-datetimez
+    "T10",    # flake8-debugger
+    "EM",     # flake8-errmsg
+    "ISC",    # flake8-implicit-str-concat
+    "ICN",    # flake8-import-conventions
+    "G",      # flake8-logging-format
+    "PIE",    # flake8-pie
+    "T20",    # flake8-print
+    "RSE",    # flake8-raise
+    "RET",    # flake8-return
+    "SIM",    # flake8-simplify
+    "TID",    # flake8-tidy-imports
+    "ARG",    # flake8-unused-arguments
+    "PTH",    # flake8-use-pathlib
+    "PL",     # pylint
+    "TRY",    # tryceratops
+    "RUF",    # ruff-specific rules
+]
+
+# Ignore specific rules that may be too strict or not applicable
+ignore = [
+    "E501",   # line too long (handled by formatter)
+    "TRY003", # avoid specifying long messages outside exception class
+    "PLR0913", # too many arguments to function call
+    "PLC0415", # import not at top-level (intentional for circular import avoidance)
+    "ISC001", # conflicts with ruff formatter
+    "PLR2004", # magic value used in comparison (too noisy for numeric thresholds)
+    "PLR0911", # too many return statements
+    "PLR0912", # too many branches
+    "PLR0915", # too many statements
+]
+
+[tool.ruff.format]
+# Use single quotes
+quote-style = "single"
+
+# Use 4 spaces for indentation
+indent-style = "space"
+
+# Respect magic trailing comma
+skip-magic-trailing-comma = false
+
+# Auto-detect line ending
+line-ending = "auto"
+
+[tool.ruff.lint.isort]
+# Import sorting configuration
+known-first-party = ["app"]
+section-order = ["future", "standard-library", "third-party", "first-party", "local-folder"]
+
+[tool.ruff.lint.per-file-ignores]
+# Allow print statements and unused imports in __init__ files
+"__init__.py" = ["F401", "F403"]
+
+[tool.mypy]
+# Target Python 3.12+
+python_version = "3.12"
+
+# Disallow untyped definitions
+disallow_untyped_defs = false
+
+# Warn about unused ignores
+warn_unused_ignores = false
+
+# Show error codes
+show_error_codes = true
+
+# Exclude directories
+exclude = [
+    "^.venv/",
+    "^venv/",
+    "^build/",
+    "^dist/",
+    "^scripts/",
+]
+
+# Ignore missing imports for third-party libraries without type stubs
+[[tool.mypy.overrides]]
+module = [
+    "celery",
+    "celery.*",
+    "docling.*",
+    "tiktoken",
+    "tiktoken.*",
+    "voyageai",
+    "voyageai.*",
+    "redis",
+    "redis.*",
+    "weaviate",
+    "weaviate.*",
+]
+ignore_missing_imports = true
